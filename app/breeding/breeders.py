@@ -2,8 +2,9 @@
 
 Personalities align with existing vocabularies (owner ideology
 trend/anti/spin, trainer personality A/B/C/D):
-- stable  安定志向: proven sires, avoids close inbreeding, keeps cash
-- theory  理論派:   follows nick / inbreeding / activity numbers
+- stable  安定志向: proven sires, avoids close inbreeding, keeps cash,
+  strongly prefers high conception probability (不受胎を嫌う)
+- theory  理論派:   follows nick / inbreeding / activity / fertility numbers
 - intuition 直観派: gut feeling, variance-loving, sometimes brilliant
 - gambler 勝負師:   chases fashionable lines, spends big, bankruptcy-prone
 
@@ -17,13 +18,17 @@ from dataclasses import dataclass, field
 
 PERSONALITIES = {
     "stable":    {"label": "安定志向", "nick_w": 0.6, "inbreed_aversion": 2.0,
-                  "activity_w": 0.3, "fee_w": 1.5, "noise": 0.01, "reserve": 0.4},
+                  "activity_w": 0.3, "fee_w": 1.5, "noise": 0.01, "reserve": 0.4,
+                  "fertility_w": 0.35},
     "theory":    {"label": "理論派",   "nick_w": 1.5, "inbreed_aversion": 1.0,
-                  "activity_w": 1.0, "fee_w": 0.8, "noise": 0.005, "reserve": 0.25},
+                  "activity_w": 1.0, "fee_w": 0.8, "noise": 0.005, "reserve": 0.25,
+                  "fertility_w": 0.25},
     "intuition": {"label": "直観派",   "nick_w": 0.2, "inbreed_aversion": 0.3,
-                  "activity_w": 0.2, "fee_w": 0.4, "noise": 0.06, "reserve": 0.1},
+                  "activity_w": 0.2, "fee_w": 0.4, "noise": 0.06, "reserve": 0.1,
+                  "fertility_w": 0.02},
     "gambler":   {"label": "勝負師",   "nick_w": 0.5, "inbreed_aversion": 0.1,
-                  "activity_w": 2.0, "fee_w": 0.1, "noise": 0.03, "reserve": 0.0},
+                  "activity_w": 2.0, "fee_w": 0.1, "noise": 0.03, "reserve": 0.0,
+                  "fertility_w": 0.05},
 }
 BREEDER_PRIZE_SHARE = 0.10   # 生産者賞: 10% of prize money
 MARE_UPKEEP_PER_YEAR = 3000
@@ -57,7 +62,8 @@ def choose_mating(breeder: BreederState, candidates, rng: random.Random):
     """Pick one mating from evaluated candidates.
 
     candidates: [{sire_id, dam_id, evaluation (evaluate_mating dict),
-                  stud_fee}] -> chosen candidate or None if the breeder
+                  stud_fee, conception_probability (optional)}]
+    -> chosen candidate or None if the breeder
     cannot afford any mating while keeping their cash reserve."""
     p = PERSONALITIES[breeder.personality]
     affordable = [c for c in candidates
@@ -72,6 +78,8 @@ def choose_mating(breeder: BreederState, candidates, rng: random.Random):
                 + p["nick_w"] * ev["nick_bonus"]
                 + p["activity_w"] * ev["activity_bonus"]
                 - p["inbreed_aversion"] * ev["inbreeding_risk"]
+                + p.get("fertility_w", 0.0)
+                * c.get("conception_probability", 0.7)
                 - p["fee_w"] * c["stud_fee"] / 1_000_000
                 + rng.gauss(0, p["noise"]))
     return max(affordable, key=score)
