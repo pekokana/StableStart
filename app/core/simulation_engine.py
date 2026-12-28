@@ -89,20 +89,26 @@ class SimulationEngine:
     # ==========================
     # 調教
     # ==========================
-    # 能力の理論上限。調教ではここに漸近するだけで到達しない
+    # 能力の理論上限。個体ごとの到達上限はこれ以下で、届く馬は稀
     ABILITY_CAP = 0.98
 
-    def training_phase(self):
+    def training_phase(self, rng=None):
+        # 確率的な調教成長: 上がるかどうか・伸び幅は確率で決まり、
+        # 調教師の技量・性格と馬の素質（到達上限・早熟/晩成）で変わる。
+        # 全馬が同じ上限に収束しないよう個体差を持たせている。
+        # 詳細は app/core/training.py
+        from app.core.training import train_horse
+        rng = rng or random
         horses = self.horse_dao.list_active(self.db)
 
         for h in horses:
-            # 逓減成長: 上限に近づくほど伸びが鈍る（100張り付き防止）
-            h.speed = min(self.ABILITY_CAP,
-                          h.speed + 0.004 * (self.ABILITY_CAP - h.speed))
-            h.stamina = min(self.ABILITY_CAP,
-                            h.stamina + 0.004 * (self.ABILITY_CAP - h.stamina))
-            h.fatigue = min(1.0, (h.fatigue or 0) + 0.05)
-            h.health = max(0.0, min(1.0, (h.health or 1.0) - 0.002))
+            age = self.year - (h.birth_year or self.year - 3)
+            injured = train_horse(rng, h, h.trainer, age)
+            if injured:
+                self.db.add(HistoricalEvent(
+                    year=self.year, month=self.month, week=self.week,
+                    category="lifecycle",
+                    description=f"{h.name} が調教中に故障した"))
 
     # ==========================
     # レース

@@ -192,6 +192,13 @@ class Horse(Base):
     fertility_decline = Column(Float)  # ピーク後の年あたり低下率
     fertility_kind = Column(String)    # normal/evergreen/high/low/fragile
 
+    # 成長特性（調教の個体差）。既存馬は NULL のまま有効で、
+    # 調教時に生成して埋める。詳細は app/core/training.py
+    growth_kind = Column(String)       # early(早熟)/normal/late(晩成)
+    ceiling_speed = Column(Float)      # 個体ごとの到達上限（スピード）
+    ceiling_stamina = Column(Float)    # 個体ごとの到達上限（スタミナ）
+    growth_rate = Column(Float)        # 伸びやすさの個体差
+
     # 交換コードで外部世界から持ち込まれた馬の出身情報。
     # 自世界生まれは NULL。external_uid は二重取り込み防止の個体識別子。
     origin_world_name = Column(String)
