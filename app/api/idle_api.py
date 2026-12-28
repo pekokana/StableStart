@@ -23,7 +23,7 @@ def start():
     _state.running = True
     _state.last_seen_epoch = time.time()
     _state.save(STATE_PATH)
-    return {"running": True, "offline_years_caught_up": caught, "status": get_status_service()}
+    return {"running": _runner.is_running, "offline_years_caught_up": caught, "status": get_status_service()}
 
 @router.post("/pause")
 def pause():
@@ -32,7 +32,7 @@ def pause():
     _state.last_seen_epoch = time.time()
     _state.total_years_advanced += _runner.years_advanced
     _state.save(STATE_PATH)
-    return {"running": False, "status": get_status_service()}
+    return {"running": _runner.is_running, "status": get_status_service()}
 
 @router.post("/speed/{preset}")
 def speed(preset: str):
@@ -41,9 +41,33 @@ def speed(preset: str):
     _state.save(STATE_PATH)
     return {"preset": preset, "years_per_minute": PRESETS[preset]}
 
+PRESET_LABELS = {"slow": "ゆっくり（10分=1年）", "normal": "通常（10分=10年）",
+                 "fast": "速い（10分=60年）", "turbo": "爆速（1分=60年）"}
+
+
+def start_on_boot():
+    """起動したら前回の続きが勝手に動く。停止中だった場合だけ止めたまま。"""
+    if _state.running:
+        start()
+
+
+def stop_on_shutdown():
+    """終了時はスレッドだけ止め、running フラグは次回再開用に残す。"""
+    _runner.stop()
+    _state.last_seen_epoch = time.time()
+    _state.save(STATE_PATH)
+
+
 @router.get("/status")
 def status():
     return {"game": get_status_service(), "preset": _state.speed_preset,
+            "preset_label": PRESET_LABELS.get(_state.speed_preset,
+                                              _state.speed_preset),
+            "years_per_minute": PRESETS.get(_state.speed_preset),
+            "running": _runner.is_running,
+            "server_time_epoch": time.time(),
+            "last_tick_epoch": _runner.last_tick_epoch,
+            "started_epoch": _runner.started_epoch,
             "offline_progress": _state.offline_progress, "seed": _state.seed_text,
             "world_name": _state.world_name, "world_id": _state.world_id,
             "years_advanced_this_session": _runner.years_advanced}
