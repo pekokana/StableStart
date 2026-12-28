@@ -73,7 +73,7 @@ class WorldSeeder:
                     name=h["name"],
                     birth_year=1,
                     sex=h["sex"],
-                    color="bay",
+                    color=h.get("color", "bay"),
 
                     speed=h["speed"],
                     stamina=h["stamina"],
