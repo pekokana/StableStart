@@ -583,7 +583,7 @@ JSONを編集して世界を再作成すれば、自分のレース体系にで�
 
 ## 17. ゲーム内暦とレース・勝ち馬一覧
 
-世界は **2000年** から始まります（`app/game_calendar.py` の
+世界は **1000年** から始まります（`app/game_calendar.py` の
 `START_YEAR`）。以前は「1年目」開始だったため、2〜6歳の創設世代の
 生年（birth_year）が0年・マイナス年になっていました。開始年を暦年
 として定めたので、生年・開催年・記録年はすべて自然な正の年になり
@@ -604,4 +604,4 @@ JSONを編集して世界を再作成すれば、自分のレース体系にで�
   勝ち馬も後から眺められます。
 
 APIは `GET /observe/data/races` と
-`GET /observe/data/races/winners?year=2000` です。
+`GET /observe/data/races/winners?year=1000` です。
