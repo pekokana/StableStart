@@ -197,6 +197,12 @@ class WorldGenerator:
 
                 "front_affinity": rng.uniform(0.85, 1.15),
                 "back_affinity": rng.uniform(0.85, 1.15),
+                # 得意距離はスタミナ寄りほど長く、スピード寄りほど短い
+                "preferred_distance": int(max(1000, min(3200,
+                    1400 + stamina * 1600 - speed * 500
+                    + rng.gauss(0, 150))) // 100 * 100),
+                "surface_preference": rng.choices(
+                    ["turf", "dirt", "both"], weights=[6, 2, 2])[0],
 
                 # 紐付け
                 "owner": owner["name"],
