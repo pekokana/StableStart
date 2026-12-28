@@ -231,6 +231,14 @@ class SimulationEngine:
 
             self.db.add(result)
 
+            # 生産者賞: 生産馬が勝つと生産者に賞金の一部が入る
+            if i == 0:
+                try:
+                    from app.breeding.service import pay_breeder_prize_share
+                    pay_breeder_prize_share(self.db, horse, result.prize)
+                except Exception:
+                    pass
+
             # 更新
             horse.last_race_year = self.year
             horse.last_race_month = self.month
@@ -359,6 +367,13 @@ class SimulationEngine:
         )
 
         self.db.add(stat)
+
+        # 年末の配合フェーズ（生産者が配合を決め、破産・新規参入も起きる）
+        try:
+            from app.breeding.service import annual_breeding
+            annual_breeding(self.db, self.year)
+        except Exception as e:
+            print(f"annual_breeding skipped: {e}")
 
     # ==========================
     # 出走条件
