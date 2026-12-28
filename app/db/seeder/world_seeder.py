@@ -31,6 +31,11 @@ class WorldSeeder:
                     ideology=o["ideology"],
                     ideology_strength=0.5,
                     money=o["money"],
+                    age=o.get("age"),
+                    retire_age=o.get("retire_age"),
+                    status="active",
+                    silk_color=o.get("silk_color"),
+                    silk_pattern=o.get("silk_pattern"),
                     country_id=country.country_id
                 )
                 self.db.add(owner)
@@ -47,8 +52,11 @@ class WorldSeeder:
                     skill=t["skill"],
                     personality=t["personality"],
                     reputation=0.5,
-                    age=35,
-                    retire_age=65,
+                    age=t.get("age", 35),
+                    retire_age=t.get("retire_age", 65),
+                    status="active",
+                    silk_color=t.get("silk_color"),
+                    silk_pattern=t.get("silk_pattern"),
                     country_id=country.country_id
                 )
                 self.db.add(trainer)

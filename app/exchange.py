@@ -134,8 +134,11 @@ def import_code(db, code, current_year=None):
         raise ExchangeError("交換コードに馬の情報が不足しています")
     if db.query(Horse).filter(Horse.external_uid == uid).first():
         raise ExchangeError("この馬は既に取り込み済みです（二重取り込み防止）")
-    owner = db.query(Owner).first()
-    trainer = db.query(Trainer).first()
+    from app.core.people import active_owners, active_trainers
+    _owners = active_owners(db)
+    _trainers = active_trainers(db)
+    owner = _owners[0] if _owners else db.query(Owner).first()
+    trainer = _trainers[0] if _trainers else db.query(Trainer).first()
     status = h.get("status") or "active"
     if status == "dead":
         status = "retired"  # 持ち込み馬は繁殖・観賞に使える形で入れる

@@ -21,7 +21,7 @@ class TestInitialNames(unittest.TestCase):
         horses = [h for c in world["countries"] for h in c["horses"]]
         owners = [o for c in world["countries"] for o in c["owners"]]
         trainers = [t for c in world["countries"] for t in c["trainers"]]
-        self.assertEqual(len(horses), 72)
+        self.assertEqual(len(horses), 108)
         for row in horses + owners + trainers:
             self.assertIsNone(PLACEHOLDER.match(row["name"]), row["name"])
         # 馬名は辞書名（日本語）で、毛色も付く

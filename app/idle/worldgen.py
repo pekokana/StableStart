@@ -14,10 +14,13 @@ def _rng(seed_text, part):
     h = hashlib.sha256(f"{seed_text}:{part}".encode()).hexdigest()
     return random.Random(int(h, 16))
 
-COUNTRY_TEMPLATES = [  # same biases as app/world/generator.py
+COUNTRY_TEMPLATES = [  # same biases as app/world/templates.py (6 countries)
     {"speed_bias": 0.1, "stamina_bias": -0.05},
     {"speed_bias": -0.05, "stamina_bias": 0.1},
     {"speed_bias": 0.0, "stamina_bias": 0.0},
+    {"speed_bias": 0.06, "stamina_bias": 0.06},
+    {"speed_bias": -0.08, "stamina_bias": 0.04},
+    {"speed_bias": 0.04, "stamina_bias": -0.08},
 ]
 
 def generate_world(seed_text, name_dir=None):
@@ -27,10 +30,10 @@ def generate_world(seed_text, name_dir=None):
     for ci, tmpl in enumerate(COUNTRY_TEMPLATES):
         region = world_map["regions"][ci % len(world_map["regions"])] if world_map["regions"] else {"name": f"Country{ci}"}
         rng_o, rng_t, rng_h = _rng(seed_text, f"owner{ci}"), _rng(seed_text, f"trainer{ci}"), _rng(seed_text, f"horse{ci}")
-        owners = [generate_owner(rng_o, names.prefixes) for _ in range(8)]
-        trainers = [generate_trainer(rng_t) for _ in range(5)]
+        owners = [generate_owner(rng_o, names.prefixes) for _ in range(6)]
+        trainers = [generate_trainer(rng_t) for _ in range(4)]
         horses = []
-        for _ in range(24):
+        for _ in range(18):
             owner, trainer = rng_h.choice(owners), rng_h.choice(trainers)
             coat = CoatGenotype.random(rng_h)
             horses.append({
@@ -45,6 +48,8 @@ def generate_world(seed_text, name_dir=None):
                 "sex": rng_h.choice(["male", "female"]),
             })
         countries.append({
+            # 国はA〜Fの6つで、地図の地域6つと1対1で対応する
+            "code": "ABCDEF"[ci],
             "name": region["name"], "traits": tmpl,
             "owners": [{**asdict(o), "silks_svg": silks_svg(o)} for o in owners],
             "trainers": [{**asdict(t), "silks_svg": silks_svg(t)} for t in trainers],

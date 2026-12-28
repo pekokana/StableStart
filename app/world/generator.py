@@ -5,6 +5,7 @@ from app.idle.coat import CoatGenotype
 from app.idle.names import NameDictionary
 from app.idle.people import generate_owner, generate_trainer
 from app.core.training import generate_growth
+from app.core.people import owner_age_fields, trainer_age_fields
 from app.game_calendar import START_YEAR
 
 
@@ -66,11 +67,9 @@ class WorldGenerator:
     # ==========================
     def generate_countries(self):
 
-        templates = [
-            {"name": "A", "speed_bias": 0.1, "stamina_bias": -0.05},
-            {"name": "B", "speed_bias": -0.05, "stamina_bias": 0.1},
-            {"name": "C", "speed_bias": 0.0, "stamina_bias": 0.0},
-        ]
+        # 国は6つで、世界地図の地域6つと1対1で対応する
+        from app.world.templates import COUNTRY_TEMPLATES
+        templates = COUNTRY_TEMPLATES
 
         countries = []
 
@@ -96,7 +95,7 @@ class WorldGenerator:
         names = NameDictionary.load()
         owners = []
         seen = set()
-        for i in range(8):
+        for i in range(6):
             person = generate_owner(rng, names.prefixes)
             while person.name in seen:
                 person = generate_owner(rng, names.prefixes)
@@ -105,7 +104,12 @@ class WorldGenerator:
                 "name": person.name,
                 "prefix": person.prefix,
                 "ideology": person.trait,
-                "money": rng.randint(500_000, 1_500_000)
+                "money": rng.randint(500_000, 1_500_000),
+                # 定年制: 初期年齢にばらつきを持たせ、引退が
+                # 一斉に来ないようにする
+                **owner_age_fields(rng, initial=True),
+                "silk_color": person.silk_color,
+                "silk_pattern": person.silk_pattern,
             })
 
         return owners
@@ -119,7 +123,7 @@ class WorldGenerator:
 
         trainers = []
         seen = set()
-        for i in range(5):
+        for i in range(4):
             person = generate_trainer(rng)
             while person.name in seen:
                 person = generate_trainer(rng)
@@ -128,7 +132,10 @@ class WorldGenerator:
             trainers.append({
                 "name": person.name,
                 "skill": skill,
-                "personality": personality
+                "personality": personality,
+                **trainer_age_fields(rng, initial=True),
+                "silk_color": person.silk_color,
+                "silk_pattern": person.silk_pattern,
             })
 
         return trainers
@@ -144,7 +151,7 @@ class WorldGenerator:
         horses = []
         seen_names = set()
 
-        for i in range(24):
+        for i in range(18):
 
             owner = rng.choice(country["owners"])
             trainer = rng.choice(country["trainers"])

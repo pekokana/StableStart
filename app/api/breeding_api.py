@@ -28,13 +28,15 @@ def active_horses(year: int = None, country_id: int = None):
 
 
 @router.get("/trainers")
-def trainers(q: str = "", country_id: int = None):
-    return _run(service.list_trainers, q, country_id)
+def trainers(q: str = "", country_id: int = None,
+             include_retired: bool = False):
+    return _run(service.list_trainers, q, country_id, include_retired)
 
 
 @router.get("/owners")
-def owners(q: str = "", country_id: int = None):
-    return _run(service.list_owners, q, country_id)
+def owners(q: str = "", country_id: int = None,
+           include_retired: bool = False):
+    return _run(service.list_owners, q, country_id, include_retired)
 
 
 @router.get("/rankings/sires")
@@ -130,3 +132,23 @@ def race_history(race_id: int):
     if result is None:
         raise HTTPException(404, "race not found")
     return result
+
+
+@router.get("/lineages/established")
+def lineages_established():
+    return _run(service.lineage_establishment)
+
+
+@router.get("/female-families")
+def female_families():
+    return _run(service.female_family_overview)
+
+
+@router.get("/inbreeding-patterns")
+def inbreeding_patterns(include_inactive: bool = False):
+    return _run(service.inbreeding_patterns, include_inactive)
+
+
+@router.get("/nick-patterns")
+def nick_patterns(include_inactive: bool = False):
+    return _run(service.nick_patterns, include_inactive)

@@ -108,6 +108,13 @@ def evaluate_mating(by_id, results, sire_id, dam_id, current_year=None):
         return None
     base = ((_get(sire, "speed") or 0.5) + (_get(sire, "stamina") or 0.5)
             + (_get(dam, "speed") or 0.5) + (_get(dam, "stamina") or 0.5)) / 4
+    # 母父の影響: 母の父の能力も少し（20%）混ぜる
+    bms = by_id.get(_get(dam, "father_id")) if _get(dam, "father_id") else None
+    bms_ability = None
+    if bms is not None:
+        bms_ability = ((_get(bms, "speed") or 0.5)
+                       + (_get(bms, "stamina") or 0.5)) / 2
+        base = base * 0.8 + bms_ability * 0.2
     f, crosses = inbreeding_coefficient(by_id, sire_id, dam_id)
     # inbreeding effect: peak around F=3-6%, risk grows quadratically
     inbreed_bonus = 0.04 * math.exp(-((f - 0.045) ** 2) / (2 * 0.03 ** 2)) if f > 0 else 0.0
@@ -196,6 +203,9 @@ def evaluate_mating(by_id, results, sire_id, dam_id, current_year=None):
         "score": round(max(0.0, min(100.0, expected * 100)), 1),
         "expected_ability": round(expected, 4),
         "base_ability": round(base, 4),
+        "broodmare_sire_id": _hid(bms) if bms else None,
+        "broodmare_sire_ability": (round(bms_ability, 4)
+                                   if bms_ability else None),
         "inbreeding_coefficient": f,
         "inbreeding_percent": round(f * 100, 2),
         "crosses": crosses,

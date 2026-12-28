@@ -252,7 +252,10 @@ class SimulationEngine:
                 week=self.week,
                 rank=i+1,
                 time=100 - i,
-                prize=(race.prize or 10000) if i == 0 else 0
+                prize=(race.prize or 10000) if i == 0 else 0,
+                # 表彰集計用に当時の馬主・調教師を記録する
+                owner_id=horse.owner_id,
+                trainer_id=horse.trainer_id
             )
 
             self.db.add(result)
@@ -415,6 +418,12 @@ class SimulationEngine:
         # 繁殖馬の死亡。繁殖シーズンの前に行い、その年の引退馬が
         # 種牡馬・繁殖牝馬として候補に入るようにする
         self.lifecycle_phase()
+
+        # 人物の世代交代: 調教師・馬主の加齢、定年引退、
+        # ランダムステータスでの増員と馬の引き継ぎ。
+        # 繁殖・セリの前に行い、引退者が候補に入らないようにする
+        from app.core.people import annual_people_turnover
+        annual_people_turnover(self.db, self.year)
 
         # 繁殖シーズン（種付け→受胎判定→出産）。年の大きな流れの
         # 明示イベントとして年末処理から1回だけ呼ぶ（旧・年末配合

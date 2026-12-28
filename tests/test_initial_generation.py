@@ -21,7 +21,7 @@ class TestFoundingGeneration(unittest.TestCase):
         world = WorldGenerator(create_seeds("testseed", "2026-05-06")).generate()
         WorldSeeder(db).seed(world)
         horses = db.query(Horse).all()
-        self.assertEqual(len(horses), 72)
+        self.assertEqual(len(horses), 108)
         # 1年目に親子はいない（全頭が創設世代）
         self.assertTrue(all(h.father_id is None and h.mother_id is None
                             for h in horses))
