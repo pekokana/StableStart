@@ -76,6 +76,23 @@ def _field_cycle(ctx):
     return "循環" if ctx.get("cycle") else None
 
 
+
+def _field_aptitude(ctx):
+    horse = ctx.get("horse")
+    if not horse:
+        return None
+    dist = getattr(horse, "preferred_distance", None)
+    surface = getattr(horse, "surface_preference", None)
+    if not dist and not surface:
+        return None
+    parts = []
+    if dist:
+        parts.append(f"得意{dist}m")
+    if surface:
+        parts.append({"turf": "芝", "dirt": "ダート",
+                      "both": "芝ダート"}.get(surface, surface))
+    return "・".join(parts)
+
 CELL_FIELDS = [
     {"key": "name", "kind": "title", "label": "馬名",
      "extractor": _field_name},
@@ -83,6 +100,8 @@ CELL_FIELDS = [
      "extractor": _field_lineage},
     {"key": "coat", "kind": "icon", "label": "毛色",
      "extractor": _field_coat},
+    {"key": "aptitude", "kind": "text", "label": "得意",
+     "extractor": _field_aptitude},
     {"key": "sex_birth", "kind": "text", "label": "性別・生年",
      "extractor": _field_sex_birth},
     {"key": "status", "kind": "text", "label": "状態",
@@ -98,6 +117,7 @@ CELL_FIELDS = [
     {"key": "cycle", "kind": "badge", "label": "循環",
      "extractor": _field_cycle},
 ]
+
 
 
 def register_cell_field(key, kind, label, extractor):
