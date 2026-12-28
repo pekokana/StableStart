@@ -17,7 +17,14 @@ from .breeders import (PERSONALITIES, BreederState, apply_annual_costs,
                        settle_year, stud_fee)
 from .pedigree import (ancestor_tree, descendants, index_horses,
                        sire_line_root)
+from .fertility import (FertilityTrait, attempt_conception,
+                        conception_probability, fertility_at_age,
+                        generate_fertility)
 from .theory import evaluate_mating, lineage_activity, nick_table
+
+# 不受胎時の種付け料返金率。現実の「不受胎返金」慣行に寄せ、
+# 半額返金・半額は生産者の損失とする（設計判断）。
+NON_CONCEPTION_REFUND_RATE = 0.5
 
 
 def _horse_dict(h, stats=None):
@@ -81,6 +88,59 @@ def ensure_breeders(db, count=12, seed="breeders"):
         breeders.append(row)
     db.flush()
     return breeders
+
+
+# ---------------- fertility traits ----------------
+
+def trait_of(horse, rng=None):
+    """Horse row -> FertilityTrait.  Legacy rows (NULL) get a trait
+    generated deterministically from the horse id, and persisted
+    when rng is given (breeding season), so old DBs keep working."""
+    if getattr(horse, "fertility_base", None) is not None:
+        return FertilityTrait(horse.fertility_base,
+                              horse.fertility_decline or 0.045,
+                              horse.fertility_kind or "normal")
+    trait = generate_fertility(rng or random.Random(
+        f"fertility:{horse.horse_id}:{horse.name}"))
+    if rng is not None:
+        horse.fertility_base = trait.base
+        horse.fertility_decline = trait.decline
+        horse.fertility_kind = trait.kind
+    return trait
+
+
+def _age(horse, year):
+    return year - horse.birth_year if horse.birth_year else 8
+
+
+def _fertility_stats(db):
+    """Per-horse mating record: 種付け回数・受胎回数・実績率。"""
+    stats = defaultdict(lambda: {"matings": 0, "conceptions": 0})
+    for r in db.query(MatingRecord).all():
+        for hid in (r.sire_id, r.dam_id):
+            if hid:
+                stats[hid]["matings"] += 1
+                if r.conceived:
+                    stats[hid]["conceptions"] += 1
+    return stats
+
+
+def _fertility_fields(db, horse, year, fstats):
+    trait = trait_of(horse)
+    st = fstats.get(horse.horse_id, {"matings": 0, "conceptions": 0})
+    return {
+        "age": _age(horse, year),
+        "fertility_kind": trait.kind,
+        "fertility_label": trait.label,
+        "fertility_base": round(trait.base, 3),
+        # 推定受胎率（その年齢での値）と実績率の差が見える形
+        "estimated_fertility": round(
+            fertility_at_age(trait, _age(horse, year)), 3),
+        "matings": st["matings"],
+        "conceptions": st["conceptions"],
+        "conception_rate_actual": round(
+            st["conceptions"] / st["matings"], 3) if st["matings"] else None,
+    }
 
 
 # ---------------- observation lists ----------------
@@ -171,6 +231,8 @@ def _parent_ranking(db, parent_attr, year=None, limit=50):
     stats = _result_stats(db, year)
     horses = db.query(Horse).all()
     by_id = {h.horse_id: h for h in horses}
+    fstats = _fertility_stats(db)
+    rank_year = year if year is not None else current_year(db)
     agg = {}
     for h in horses:
         pid = getattr(h, parent_attr)
@@ -192,6 +254,13 @@ def _parent_ranking(db, parent_attr, year=None, limit=50):
         if s["prize"] > a["best_prize"]:
             a["best_prize"] = s["prize"]
             a["best_foal"] = h.name
+    # 種付け実績はあるが産駒がいない馬（低受胎で不受胎続き等）も載せる
+    sex = "male" if parent_attr == "father_id" else "female"
+    for hid in fstats:
+        if hid in by_id and hid not in agg and by_id[hid].sex == sex:
+            agg[hid] = {"foals": 0, "winners": 0, "starts": 0, "wins": 0,
+                        "prize": 0.0, "graded_wins": 0, "best_foal": None,
+                        "best_prize": -1}
     out = []
     for pid, a in agg.items():
         p = by_id[pid]
@@ -200,7 +269,8 @@ def _parent_ranking(db, parent_attr, year=None, limit=50):
                     "father": p.father.name if p.father else None,
                     **a,
                     "winner_rate": round(a["winners"] / a["foals"], 4)
-                    if a["foals"] else 0.0})
+                    if a["foals"] else 0.0,
+                    **_fertility_fields(db, p, rank_year, fstats)})
     out.sort(key=lambda d: (-d["prize"], -d["wins"]))
     return out[:limit]
 
@@ -296,6 +366,17 @@ def mating_evaluation(db, sire_id, dam_id):
                               ev["lineage_activity"])
     ev["sire_name"] = by_id[sire_id].name
     ev["dam_name"] = by_id[dam_id].name
+    year = current_year(db)
+    sire, dam = by_id[sire_id], by_id[dam_id]
+    s_trait, d_trait = trait_of(sire), trait_of(dam)
+    ev["sire_fertility"] = round(
+        fertility_at_age(s_trait, _age(sire, year)), 3)
+    ev["dam_fertility"] = round(
+        fertility_at_age(d_trait, _age(dam, year)), 3)
+    ev["sire_fertility_label"] = s_trait.label
+    ev["dam_fertility_label"] = d_trait.label
+    ev["conception_probability"] = round(conception_probability(
+        s_trait, _age(sire, year), d_trait, _age(dam, year)), 3)
     return ev
 
 
@@ -317,22 +398,37 @@ def pay_breeder_prize_share(db, horse, prize):
 
 
 def annual_breeding(db, year, rng=None):
-    """年末の配合フェーズ: 生産者が性格に応じて配合を決め、仔が生まれ、
-    維持費を払い、資金が尽きた生産者は破産して新規参入が起きる。"""
+    """繁殖シーズン（年フローの明示イベント）。
+
+    年の大きな流れの中で、年末処理から呼ばれる繁殖フェーズ。
+    旧「年末配合フェーズ」を置き換えるもので、二重には走らない。
+
+    流れ: 生産者が配合を選択（種付け）→ 受胎判定（種牡馬×繁殖牝馬
+    両方の受胎率）→ 受胎すれば翌春に出産、不受胎なら種付け料の
+    半額返金（不受胎返金）で残りは生産者の損失。維持費・破産・
+    新規参入の精算もここで行う。各段階は出来事フィードに流れる。
+    """
     rng = rng or random.Random(year)
     breeders = [b for b in ensure_breeders(db) if b.status == "active"]
     horses = db.query(Horse).all()
     by_id = index_horses(horses)
     results = db.query(RaceResult).all()
-    sires = [h for h in horses if h.sex == "male" and h.status != "dead"]
-    mares = [h for h in horses if h.sex == "female" and h.status != "dead"]
+    # 繁殖年齢（3歳以上）で存命の馬。常緑型は高齢でも候補に残る
+    sires = [h for h in horses if h.sex == "male" and h.status != "dead"
+             and _age(h, year) >= 3]
+    mares = [h for h in horses if h.sex == "female" and h.status != "dead"
+             and _age(h, year) >= 3]
     owners = db.query(Owner).all()
     trainers = db.query(Trainer).all()
     names = NameDictionary.load()
     sire_stats = {r["id"]: r for r in sire_ranking(db, limit=10000)}
-    events = []
+    events = []          # (year, month, week, text)
     if not sires or not mares:
-        return events
+        return []
+    events.append((year, 3, 1,
+                   f"{year}年 繁殖シーズン開始（種牡馬{len(sires)}頭・"
+                   f"繁殖牝馬{len(mares)}頭）"))
+    conceived_count = failed_count = 0
     for b in breeders:
         state = BreederState(b.name, b.personality, b.money, b.status,
                              b.foals_bred or 0, b.wins or 0,
@@ -349,46 +445,92 @@ def annual_breeding(db, year, rng=None):
             s = sire_stats.get(sire.horse_id, {})
             fee = stud_fee(s.get("wins", 0), s.get("prize", 0),
                            ev["lineage_activity"])
+            prob = conception_probability(
+                trait_of(sire, rng), _age(sire, year),
+                trait_of(dam, rng), _age(dam, year))
             candidates.append({"sire_id": sire.horse_id,
                                "dam_id": dam.horse_id,
-                               "evaluation": ev, "stud_fee": fee})
+                               "evaluation": ev, "stud_fee": fee,
+                               "conception_probability": prob})
         chosen = choose_mating(state, candidates, rng)
         foals_this_year = 0
         if chosen:
             ev = chosen["evaluation"]
             sire, dam = by_id[chosen["sire_id"]], by_id[chosen["dam_id"]]
+            s_trait, d_trait = trait_of(sire, rng), trait_of(dam, rng)
+            s_fert = fertility_at_age(s_trait, _age(sire, year))
+            d_fert = fertility_at_age(d_trait, _age(dam, year))
+            # --- 種付けイベント ---
             state.money -= chosen["stud_fee"]
             state.expenses += chosen["stud_fee"]
-            ability = ev["expected_ability"]
-            foal = Horse(
-                name=names.generate(rng), birth_year=year + 1,
-                sex=rng.choice(["male", "female"]), color=dam.color,
-                speed=max(0.0, min(1.0, ability + rng.gauss(0, 0.03))),
-                stamina=max(0.0, min(1.0, ability + rng.gauss(0, 0.03))),
-                father_id=sire.horse_id, mother_id=dam.horse_id,
-                owner_id=rng.choice(owners).owner_id if owners else None,
-                trainer_id=rng.choice(trainers).trainer_id if trainers else None,
-                breeder_id=b.breeder_id, status="active",
-                fatigue=0.0, health=1.0, mental=rng.uniform(0.5, 1.0),
-                temper=rng.choice(["normal", "aggressive", "fragile"]),
-                running_style=rng.choice(
-                    ["escape", "front", "stalk", "close", "versatile"]),
-                front_affinity=rng.uniform(0.8, 1.2),
-                back_affinity=rng.uniform(0.8, 1.2))
-            db.add(foal)
-            db.flush()
+            events.append((year, 3, 2,
+                           f"{b.name}（{state.label}）が {sire.name}"
+                           f"（{_age(sire, year)}歳・{s_trait.label}）× "
+                           f"{dam.name}（{_age(dam, year)}歳・"
+                           f"{d_trait.label}）に種付け"
+                           f"（推定受胎率{chosen['conception_probability']:.0%}）"))
+            # --- 受胎判定イベント ---
+            conceived, prob = attempt_conception(
+                rng, s_trait, _age(sire, year), d_trait, _age(dam, year))
+            foal = None
+            refund = 0.0
+            if conceived:
+                conceived_count += 1
+                events.append((year, 4, 2,
+                               f"{dam.name} が受胎（父 {sire.name}）"))
+                ability = ev["expected_ability"]
+                foal_trait = generate_fertility(rng, s_trait, d_trait)
+                foal = Horse(
+                    name=names.generate(rng), birth_year=year + 1,
+                    sex=rng.choice(["male", "female"]), color=dam.color,
+                    speed=max(0.0, min(1.0, ability + rng.gauss(0, 0.03))),
+                    stamina=max(0.0, min(1.0, ability + rng.gauss(0, 0.03))),
+                    father_id=sire.horse_id, mother_id=dam.horse_id,
+                    owner_id=rng.choice(owners).owner_id if owners else None,
+                    trainer_id=(rng.choice(trainers).trainer_id
+                                if trainers else None),
+                    breeder_id=b.breeder_id, status="active",
+                    fatigue=0.0, health=1.0, mental=rng.uniform(0.5, 1.0),
+                    temper=rng.choice(["normal", "aggressive", "fragile"]),
+                    running_style=rng.choice(
+                        ["escape", "front", "stalk", "close", "versatile"]),
+                    front_affinity=rng.uniform(0.8, 1.2),
+                    back_affinity=rng.uniform(0.8, 1.2),
+                    fertility_base=foal_trait.base,
+                    fertility_decline=foal_trait.decline,
+                    fertility_kind=foal_trait.kind)
+                db.add(foal)
+                db.flush()
+                state.foals_bred += 1
+                foals_this_year = 1
+                # --- 出産イベント（翌春） ---
+                events.append((year + 1, 2, 1,
+                               f"{foal.name} が誕生（父 {sire.name}・"
+                               f"母 {dam.name}・生産 {b.name}・"
+                               f"配合評価{ev['score']}）"))
+            else:
+                failed_count += 1
+                # 不受胎返金: 半額返金、残りは生産者の損失
+                refund = chosen["stud_fee"] * NON_CONCEPTION_REFUND_RATE
+                state.money += refund
+                state.expenses -= refund
+                events.append((year, 4, 2,
+                               f"{dam.name} は不受胎（父 {sire.name}・"
+                               f"推定受胎率{prob:.0%}）。{b.name} へ"
+                               f"種付け料の半額{refund:,.0f}を返金"))
             db.add(MatingRecord(
                 year=year, breeder_id=b.breeder_id, sire_id=sire.horse_id,
-                dam_id=dam.horse_id, foal_id=foal.horse_id,
+                dam_id=dam.horse_id,
+                foal_id=foal.horse_id if foal else None,
                 stud_fee=chosen["stud_fee"], score=ev["score"],
                 inbreeding_coefficient=ev["inbreeding_coefficient"],
                 nick_score=ev["nick"]["score"],
-                lineage_activity=ev["lineage_activity"]))
-            state.foals_bred += 1
-            foals_this_year = 1
-            events.append(f"{b.name}（{state.label}）が {sire.name} × "
-                          f"{dam.name} を配合し {foal.name} が誕生"
-                          f"（評価{ev['score']}）")
+                lineage_activity=ev["lineage_activity"],
+                conceived=1 if conceived else 0,
+                conception_probability=round(prob, 4),
+                sire_fertility=round(s_fert, 4),
+                dam_fertility=round(d_fert, 4),
+                fee_refunded=refund))
         apply_annual_costs(state, mares=3, foals=foals_this_year)
         bankrupt = settle_year(state, year)
         b.money, b.foals_bred = state.money, state.foals_bred
@@ -399,7 +541,8 @@ def annual_breeding(db, year, rng=None):
                                   expenses=state.expenses))
         if bankrupt:
             b.bankrupt_year = year
-            events.append(f"{b.name}（{state.label}）が破産し退場")
+            events.append((year, 12, 4,
+                           f"{b.name}（{state.label}）が破産し退場"))
             newcomer = generate_breeder(
                 rng, {x.name for x in db.query(Breeder).all()})
             db.add(Breeder(name=newcomer.name,
@@ -408,10 +551,14 @@ def annual_breeding(db, year, rng=None):
                            foals_bred=0, wins=0, prize_income=0.0,
                            expenses=0.0, country_id=b.country_id,
                            founded_year=year + 1))
-            events.append(f"新規生産者 {newcomer.name}"
-                          f"（{newcomer.label}）が参入")
-    for text in events:
-        db.add(HistoricalEvent(year=year, month=12, week=4,
+            events.append((year, 12, 4,
+                           f"新規生産者 {newcomer.name}"
+                           f"（{newcomer.label}）が参入"))
+    events.append((year, 12, 4,
+                   f"{year}年 繁殖シーズン終了（受胎{conceived_count}件・"
+                   f"不受胎{failed_count}件）"))
+    for ev_year, month, week, text in events:
+        db.add(HistoricalEvent(year=ev_year, month=month, week=week,
                                category="breeding", description=text))
     db.flush()
-    return events
+    return [text for _, _, _, text in events]
