@@ -95,6 +95,8 @@ def build_payload(db, horse, world_name, world_id, current_year):
             "ceiling_speed": getattr(horse, "ceiling_speed", None),
             "ceiling_stamina": getattr(horse, "ceiling_stamina", None),
             "growth_rate": getattr(horse, "growth_rate", None),
+            "preferred_distance": getattr(horse, "preferred_distance", None),
+            "surface_preference": getattr(horse, "surface_preference", None),
             "breeder": horse.breeder.name
                        if getattr(horse, "breeder", None) else None,
             "record": {"starts": len(results),
@@ -158,6 +160,8 @@ def import_code(db, code, current_year=None):
         ceiling_speed=h.get("ceiling_speed"),
         ceiling_stamina=h.get("ceiling_stamina"),
         growth_rate=h.get("growth_rate"),
+        preferred_distance=h.get("preferred_distance"),
+        surface_preference=h.get("surface_preference"),
         owner_id=owner.owner_id if owner else None,
         trainer_id=trainer.trainer_id if trainer else None,
         origin_world_name=origin.get("world_name"),
