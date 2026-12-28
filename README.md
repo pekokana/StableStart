@@ -163,3 +163,12 @@ StableStart is not just a game prototype.
 
 It is an experimental artificial evolution laboratory designed to create emergent drama from simple rules.
 ```
+
+---
+
+## 放置観賞モード
+
+起動しておくだけで歴史が進む観賞型モード（速度設定・シード生成・
+馬名辞書・世界地図）を追加しました。使い方は
+[docs/manual.md](docs/manual.md) を参照してください。
+観賞画面は http://localhost:8000/observe です。
