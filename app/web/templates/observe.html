@@ -2,7 +2,10 @@
 <html lang="ja"><head><meta charset="utf-8"><title>StableStart 観賞</title>
 <style>body{font-family:sans-serif;margin:2em;background:#101820;color:#e8eef2}
 .card{background:#1a2632;border-radius:8px;padding:1em;margin:1em 0}
-button{margin:.2em;padding:.4em 1em} .horse{display:inline-block;margin:.4em;text-align:center}</style>
+button{margin:.2em;padding:.4em 1em} .horse{display:inline-block;margin:.4em;text-align:center}
+table{border-collapse:collapse;width:100%;font-size:.9em} th,td{border-bottom:1px solid #33475c;padding:.3em .5em;text-align:left}
+a{color:#7fc7ff;cursor:pointer} .tabs button.active{background:#2e5f8a;color:#fff}
+ul.tree{list-style:none} .warn{color:#ffb3b3}</style>
 </head><body>
 <h1>StableStart — 放置観賞</h1>
 <div class="card">
@@ -44,4 +47,85 @@ async function loadWorld(){
     .map(o=>`<span class="horse">${o.silks_svg}<br>${o.name}<br>${o.trait}</span>`).join('');
 }
 refresh(); loadWorld(); setInterval(refresh,5000);
-</script></body></html>
+</script>
+<div class="card"><h2>一覧・ランキング</h2>
+  <div class="tabs" id="tabs"></div>
+  検索: <input id="q" placeholder="名前で絞り込み">
+  年（種牡馬/現役のみ、空欄=通算）: <input id="year" type="number" style="width:6em">
+  <button onclick="loadTab(currentTab)">表示</button>
+  <div id="table"></div>
+</div>
+<div class="card"><h2>血統（どこまでも遡れる）</h2>
+  <div id="pedigree">一覧の馬名をクリックすると血統を表示します。「さらに遡る」で何世代でも展開できます。</div>
+  <div id="descendants"></div>
+</div>
+<div class="card"><h2>配合評価</h2>
+  種牡馬ID: <input id="sire" type="number" style="width:6em">
+  繁殖牝馬ID: <input id="dam" type="number" style="width:6em">
+  <button onclick="evalMating()">評価する</button>
+  <pre id="mating"></pre>
+</div>
+<script>
+const TABS = {
+  horses:      {label:'競走馬一覧', url:q=>'/observe/data/horses?q='+q,
+    cols:['id','name','sex','birth_year','status','wins','prize','father','mother','owner','trainer','breeder']},
+  active:      {label:'現役成績ランキング', url:(q,y)=>'/observe/data/rankings/active-horses'+(y?'?year='+y:''),
+    cols:['id','name','starts','wins','graded_wins','prize','father','mother']},
+  sires:       {label:'種牡馬ランキング', url:(q,y)=>'/observe/data/rankings/sires'+(y?'?year='+y:''),
+    cols:['id','name','foals','winners','winner_rate','wins','graded_wins','prize','best_foal']},
+  broodmares:  {label:'繁殖牝馬ランキング', url:(q,y)=>'/observe/data/rankings/broodmares'+(y?'?year='+y:''),
+    cols:['id','name','foals','winners','winner_rate','wins','prize','best_foal']},
+  lineages:    {label:'系統・系統活性', url:()=>'/observe/data/lineages',
+    cols:['root_id','name','horses','foals','wins','prize','activity']},
+  trainers:    {label:'調教師ランキング', url:q=>'/observe/data/trainers?q='+q,
+    cols:['id','name','skill','personality','horses','starts','wins','prize']},
+  owners:      {label:'馬主一覧', url:q=>'/observe/data/owners?q='+q,
+    cols:['id','name','ideology','horses','wins','prize','money']},
+  breeders:    {label:'生産者ランキング', url:()=>'/observe/data/breeders',
+    cols:['id','name','personality_label','status','foals_bred','wins','prize_income','expenses','money']},
+};
+let currentTab = 'horses';
+document.getElementById('tabs').innerHTML = Object.entries(TABS)
+  .map(([k,v])=>`<button data-tab="${k}" onclick="loadTab('${k}')">${v.label}</button>`).join('');
+async function loadTab(key){
+  currentTab = key;
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active', b.dataset.tab===key));
+  const q = encodeURIComponent(document.getElementById('q').value);
+  const y = document.getElementById('year').value;
+  const rows = await (await fetch(TABS[key].url(q,y))).json();
+  const cols = TABS[key].cols;
+  document.getElementById('table').innerHTML =
+    '<table><tr>'+cols.map(c=>`<th>${c}</th>`).join('')+'</tr>'+
+    rows.map(r=>'<tr>'+cols.map(c=>{
+      let v = r[c] ?? '';
+      if(c==='name' && r.id) v = `<a onclick="showPedigree(${r.id})">${v}</a>`;
+      if(typeof v==='number') v = Math.round(v*100)/100;
+      return `<td>${v}</td>`;}).join('')+'</tr>').join('')+'</table>';
+}
+function treeHtml(n){
+  if(!n) return '';
+  let s = `<li><a onclick="showPedigree(${n.id})">${n.name}</a> (${n.birth_year??'?'}年生)`;
+  if(n.cycle) s += ' <span class="warn">[循環]</span>';
+  if(n.has_more) s += ` <button onclick="showPedigree(${n.id}, 10)">さらに遡る</button>`;
+  const kids = [n.father, n.mother].filter(Boolean);
+  if(kids.length) s += '<ul class="tree">'+kids.map(treeHtml).join('')+'</ul>';
+  return s+'</li>';
+}
+async function showPedigree(id, depth=5){
+  const tree = await (await fetch(`/observe/data/horse/${id}/pedigree?depth=${depth}`)).json();
+  document.getElementById('pedigree').innerHTML =
+    `<h3>${tree.name} の血統（${depth}世代表示）</h3><ul class="tree">${treeHtml(tree)}</ul>`+
+    `<button onclick="showPedigree(${id}, ${depth+5})">さらに5世代遡る</button>`;
+  const d = await (await fetch(`/observe/data/horse/${id}/descendants?limit=50`)).json();
+  document.getElementById('descendants').innerHTML =
+    `<h3>子孫（全${d.total}頭）</h3><ul>`+
+    d.descendants.map(c=>`<li>${'　'.repeat(c.generation-1)}<a onclick="showPedigree(${c.id})">${c.name}</a> (${c.birth_year??'?'}年生)</li>`).join('')+'</ul>';
+}
+async function evalMating(){
+  const s = document.getElementById('sire').value, d = document.getElementById('dam').value;
+  const ev = await (await fetch(`/observe/data/mating/evaluate?sire_id=${s}&dam_id=${d}`)).json();
+  document.getElementById('mating').textContent = JSON.stringify(ev, null, 1);
+}
+loadTab('horses');
+</script>
+</body></html>
