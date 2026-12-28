@@ -10,7 +10,8 @@ from collections import defaultdict
 
 from app.db.models import (Breeder, BreederFundHistory, Country, GameState,
                            HistoricalEvent, Horse, MatingRecord, Owner,
-                           Race, RaceResult, Trainer)
+                           Race, RaceCalendar, RaceResult, Trainer)
+from app.game_calendar import START_YEAR
 from app.idle.names import NameDictionary
 from .breeders import (PERSONALITIES, BreederState, apply_annual_costs,
                        apply_prize_share, choose_mating, generate_breeder,
@@ -69,7 +70,7 @@ def _result_stats(db, year=None):
 
 def current_year(db):
     state = db.query(GameState).first()
-    return state.year if state else 1
+    return state.year if state else START_YEAR
 
 
 def ensure_breeders(db, count=12, seed="breeders"):
