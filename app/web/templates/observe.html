@@ -30,9 +30,19 @@ button:disabled{opacity:.45} button.speed.active{background:#2e5f8a;color:#fff}
   <button class="speed" data-speed="fast" onclick="post('/idle/speed/fast')">速い(10分=60年)</button>
   <button class="speed" data-speed="turbo" onclick="post('/idle/speed/turbo')">爆速</button>
 </div>
-<div class="card"><h2>世界地図</h2>
+<div class="card" id="setupCard"><h2>世界セットアップ</h2>
+  <p id="setupNote">シード/キーワードと世界名を決めて、この設定で世界を作成して遊べます。
+  初回起動時は自動生成の世界が仮に用意されています。そのまま遊ぶことも、
+  下の設定で作り直すこともできます。</p>
   シード/キーワード: <input id="seed" value="myworld">
-  <button onclick="loadWorld()">このシードで生成</button>
+  世界名: <input id="setupWorldName" placeholder="空欄で自動生成名"><br>
+  <button onclick="loadWorld()">地図をプレビュー</button>
+  <button onclick="setupWorld(false)">いまの世界をそのまま使う</button>
+  <button onclick="setupWorld(true)">この設定で世界を再作成して遊ぶ</button>
+  <span id="setupMsg"></span>
+  <p class="warn">再作成すると、いまの世界の馬・人物・履歴など既存データはすべて消えます。</p>
+</div>
+<div class="card"><h2>世界地図</h2>
   <div id="map"></div><div id="people"></div>
 </div>
 <div class="card"><h2>出来事フィード（年表）</h2><ul id="feed"></ul></div>
@@ -55,6 +65,9 @@ async function refreshStatus(){
     b.classList.toggle('active', b.dataset.speed===s.preset));
   document.getElementById('status').textContent=
     `${s.world_name}（${s.world_id}） ${s.game.year}年 ${s.game.month}月 ${s.game.week}週 / 速度:${s.preset_label} / シード:${s.seed}`;
+  document.getElementById('setupNote').textContent = s.configured ?
+    'シード/キーワードと世界名を決めて再作成できます（既存データは消えます）。世界名だけの変更は下の交換コード欄でもできます。' :
+    '初回セットアップ: 自動生成の世界が仮に用意されています。そのまま使うか、シードと世界名を決めて作り直してください。';
   document.getElementById('statusSub').textContent=
     `このセッションで進んだ年数: ${s.years_advanced_this_session}年 / 最終更新: ${fmtTime(s.last_tick_epoch)} / 現在時刻: ${fmtTime(s.server_time_epoch)}`;
 }
@@ -73,6 +86,18 @@ async function loadWorld(){
     .map(h=>`<span class="horse">${h.coat_svg}<br>${h.name}<br>${h.coat_label}</span>`).join('');
   document.getElementById('people').innerHTML=w.countries.flatMap(c=>c.owners.slice(0,4))
     .map(o=>`<span class="horse">${o.silks_svg}<br>${o.name}<br>${o.trait}</span>`).join('');
+}
+async function setupWorld(recreate){
+  if(recreate && !confirm('既存データはすべて消えます。この設定で世界を再作成しますか？')) return;
+  const r = await (await fetch('/idle/world-setup',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({seed:document.getElementById('seed').value,
+      world_name:document.getElementById('setupWorldName').value,
+      recreate:recreate, confirm:recreate})})).json();
+  document.getElementById('setupMsg').textContent = r.world_name ?
+    `${r.world_name}（${r.world_id}）${r.recreated?'を再作成しました':'で遊びます'}` :
+    ('失敗: '+(r.detail||''));
+  loadWorld(); refresh();
 }
 refresh(); loadWorld(); setInterval(refreshStatus,1000); setInterval(refreshFeed,5000);
 </script>
