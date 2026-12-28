@@ -6,4 +6,4 @@
 自然な正の年になる。年齢は常に「現在年 - birth_year」で求める。
 """
 
-START_YEAR = 2000
+START_YEAR = 1000
