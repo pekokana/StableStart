@@ -141,12 +141,18 @@ class WorldGenerator:
 
             # --------------------------
             # 能力（simulation思想を反映）
+            # 創設世代: 正規分布中心で、上限100に張り付かない範囲に収める
             # --------------------------
-            base_speed = rng.uniform(0.4, 0.6)
-            base_stamina = rng.uniform(0.4, 0.6)
+            def ability(bias):
+                v = rng.gauss(0.52, 0.07) + bias
+                return max(0.32, min(0.78, v))
 
-            speed = base_speed + country["traits"]["speed_bias"]
-            stamina = base_stamina + country["traits"]["stamina_bias"]
+            speed = ability(country["traits"]["speed_bias"])
+            stamina = ability(country["traits"]["stamina_bias"])
+
+            # 年齢分布: 競走馬として自然な2〜6歳（若い馬を多めに）
+            age = rng.choices([2, 3, 4, 5, 6],
+                              weights=[3, 4, 3, 2, 1])[0]
 
             # --------------------------
             # 追加パラメータ（Simulation用）
@@ -158,14 +164,18 @@ class WorldGenerator:
             horse = {
                 "name": name,
                 "color": CoatGenotype.random(rng).phenotype,
+                # 創設世代: 親はいない。血統はここから始まる
+                "age": age,
+                "birth_year": 1 - age,
+                "founding": True,
 
-                "speed": max(0, min(1, speed)),
-                "stamina": max(0, min(1, stamina)),
+                "speed": speed,
+                "stamina": stamina,
 
                 # SimulationEngineで使う要素
                 "fatigue": rng.uniform(0, 0.1),
-                "health": rng.uniform(0.7, 1.0),
-                "mental": rng.uniform(0.5, 1.0),
+                "health": rng.uniform(0.75, 0.95),
+                "mental": rng.uniform(0.45, 0.95),
 
                 "temper": rng.choice(["normal", "aggressive", "fragile"]),
 
@@ -173,8 +183,8 @@ class WorldGenerator:
                     ["escape", "front", "stalk", "close", "versatile"]
                 ),
 
-                "front_affinity": rng.uniform(0.8, 1.2),
-                "back_affinity": rng.uniform(0.8, 1.2),
+                "front_affinity": rng.uniform(0.85, 1.15),
+                "back_affinity": rng.uniform(0.85, 1.15),
 
                 # 紐付け
                 "owner": owner["name"],
