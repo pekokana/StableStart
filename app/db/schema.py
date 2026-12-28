@@ -192,6 +192,13 @@ class Horse(Base):
     fertility_decline = Column(Float)  # ピーク後の年あたり低下率
     fertility_kind = Column(String)    # normal/evergreen/high/low/fragile
 
+    # 交換コードで外部世界から持ち込まれた馬の出身情報。
+    # 自世界生まれは NULL。external_uid は二重取り込み防止の個体識別子。
+    origin_world_name = Column(String)
+    origin_world_id = Column(String)
+    external_uid = Column(String, unique=True, index=True)
+    imported_pedigree = Column(Text)  # JSON: 持ち込み血統ツリー
+
 
 # ==============================
 # 血統（5代）
