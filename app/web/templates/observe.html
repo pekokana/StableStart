@@ -5,18 +5,30 @@
 button{margin:.2em;padding:.4em 1em} .horse{display:inline-block;margin:.4em;text-align:center}
 table{border-collapse:collapse;width:100%;font-size:.9em} th,td{border-bottom:1px solid #33475c;padding:.3em .5em;text-align:left}
 a{color:#7fc7ff;cursor:pointer} .tabs button.active{background:#2e5f8a;color:#fff}
-ul.tree{list-style:none} .warn{color:#ffb3b3}</style>
+ul.tree{list-style:none} .warn{color:#ffb3b3}
+.badge{display:inline-block;padding:.25em .8em;border-radius:1em;font-weight:bold}
+.badge.running{background:#1e7d46;color:#fff}
+.badge.paused{background:#5a6b7a;color:#fff}
+.badge.running::before{content:'● ';animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.25}}
+button:disabled{opacity:.45} button.speed.active{background:#2e5f8a;color:#fff}
+.bar{background:#33475c;height:.7em;border-radius:.35em;min-width:8em}
+.bar>i{display:block;height:100%;background:#7fc7ff;border-radius:.35em}
+.detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:1em}
+</style>
 </head><body>
 <h1>StableStart — 放置観賞</h1>
 <div class="card">
+  <span id="runBadge" class="badge paused">状態を確認中…</span>
   <span id="status">読み込み中…</span><br>
-  <button onclick="post('/idle/start')">▶ 再開</button>
-  <button onclick="post('/idle/pause')">⏸ 一時停止</button>
+  <span id="statusSub"></span><br>
+  <button id="btnStart" onclick="post('/idle/start')">▶ 再開</button>
+  <button id="btnPause" onclick="post('/idle/pause')">⏸ 一時停止</button>
   速度:
-  <button onclick="post('/idle/speed/slow')">ゆっくり(10分=1年)</button>
-  <button onclick="post('/idle/speed/normal')">通常(10分=10年)</button>
-  <button onclick="post('/idle/speed/fast')">速い(10分=60年)</button>
-  <button onclick="post('/idle/speed/turbo')">爆速</button>
+  <button class="speed" data-speed="slow" onclick="post('/idle/speed/slow')">ゆっくり(10分=1年)</button>
+  <button class="speed" data-speed="normal" onclick="post('/idle/speed/normal')">通常(10分=10年)</button>
+  <button class="speed" data-speed="fast" onclick="post('/idle/speed/fast')">速い(10分=60年)</button>
+  <button class="speed" data-speed="turbo" onclick="post('/idle/speed/turbo')">爆速</button>
 </div>
 <div class="card"><h2>世界地図</h2>
   シード/キーワード: <input id="seed" value="myworld">
@@ -27,15 +39,31 @@ ul.tree{list-style:none} .warn{color:#ffb3b3}</style>
 <div class="card"><h2>世代統計</h2><pre id="gen"></pre></div>
 <div class="card"><h2>馬たち</h2><div id="horses"></div></div>
 <script>
-async function post(u){await fetch(u,{method:'POST'});refresh();}
-async function refresh(){
+async function post(u){await fetch(u,{method:'POST'});refreshStatus();refreshFeed();}
+function fmtTime(epoch){
+  if(!epoch) return '—';
+  return new Date(epoch*1000).toLocaleTimeString('ja-JP');
+}
+async function refreshStatus(){
   const s=await (await fetch('/idle/status')).json();
+  const badge=document.getElementById('runBadge');
+  badge.className='badge '+(s.running?'running':'paused');
+  badge.textContent=s.running?'▶ 動いています':'⏸ 止まっています';
+  document.getElementById('btnStart').disabled=s.running;
+  document.getElementById('btnPause').disabled=!s.running;
+  document.querySelectorAll('button.speed').forEach(b=>
+    b.classList.toggle('active', b.dataset.speed===s.preset));
   document.getElementById('status').textContent=
-    `${s.world_name}（${s.world_id}） ${s.game.year}年 ${s.game.month}月 ${s.game.week}週 / 速度:${s.preset} / シード:${s.seed}`;
+    `${s.world_name}（${s.world_id}） ${s.game.year}年 ${s.game.month}月 ${s.game.week}週 / 速度:${s.preset_label} / シード:${s.seed}`;
+  document.getElementById('statusSub').textContent=
+    `このセッションで進んだ年数: ${s.years_advanced_this_session}年 / 最終更新: ${fmtTime(s.last_tick_epoch)} / 現在時刻: ${fmtTime(s.server_time_epoch)}`;
+}
+async function refreshFeed(){
   const f=await (await fetch('/idle/feed')).json();
   document.getElementById('feed').innerHTML=f.events.map(e=>`<li>${e.date} ${e.text}</li>`).join('');
   document.getElementById('gen').textContent=JSON.stringify(f.generation,null,1);
 }
+async function refresh(){ await refreshStatus(); await refreshFeed(); }
 async function loadWorld(){
   const seed=document.getElementById('seed').value;
   const w=await (await fetch('/idle/world?seed='+encodeURIComponent(seed))).json();
@@ -46,8 +74,12 @@ async function loadWorld(){
   document.getElementById('people').innerHTML=w.countries.flatMap(c=>c.owners.slice(0,4))
     .map(o=>`<span class="horse">${o.silks_svg}<br>${o.name}<br>${o.trait}</span>`).join('');
 }
-refresh(); loadWorld(); setInterval(refresh,5000);
+refresh(); loadWorld(); setInterval(refreshStatus,1000); setInterval(refreshFeed,5000);
 </script>
+<div class="card" id="horseDetailCard" style="display:none">
+  <h2 id="horseDetailTitle">馬の詳細</h2>
+  <div id="horseDetail"></div>
+</div>
 <div class="card"><h2>一覧・ランキング</h2>
   <div class="tabs" id="tabs"></div>
   検索: <input id="q" placeholder="名前で絞り込み">
@@ -56,7 +88,7 @@ refresh(); loadWorld(); setInterval(refresh,5000);
   <div id="table"></div>
 </div>
 <div class="card"><h2>血統（どこまでも遡れる）</h2>
-  <div id="pedigree">一覧の馬名をクリックすると血統を表示します。「さらに遡る」で何世代でも展開できます。</div>
+  <div id="pedigree">馬名をクリックすると詳細画面が開き、血統もここに表示します。「さらに遡る」で何世代でも展開できます。</div>
   <div id="descendants"></div>
 </div>
 <div class="card"><h2>世界名と馬の交換コード</h2>
@@ -107,13 +139,17 @@ async function loadTab(key){
     '<table><tr>'+cols.map(c=>`<th>${c}</th>`).join('')+'</tr>'+
     rows.map(r=>'<tr>'+cols.map(c=>{
       let v = r[c] ?? '';
-      if(c==='name' && r.id) v = `<a onclick="showPedigree(${r.id})">${v}</a>`;
+      if(c==='name' && r.id) v = `<a onclick="showHorse(${r.id})">${v}</a>`;
+      if(c==='best_foal' && r.best_foal_id) v = `<a onclick="showHorse(${r.best_foal_id})">${v}</a>`;
+      if(c==='father' && r.father_id) v = `<a onclick="showHorse(${r.father_id})">${v}</a>`;
+      if(c==='mother' && r.mother_id) v = `<a onclick="showHorse(${r.mother_id})">${v}</a>`;
+      if(c==='name' && r.root_id && !r.id) v = `<a onclick="showHorse(${r.root_id})">${v}</a>`;
       if(typeof v==='number') v = Math.round(v*100)/100;
       return `<td>${v}</td>`;}).join('')+'</tr>').join('')+'</table>';
 }
 function treeHtml(n){
   if(!n) return '';
-  let s = `<li><a onclick="showPedigree(${n.id})">${n.name}</a> (${n.birth_year??'?'}年生)`;
+  let s = `<li><a onclick="showHorse(${n.id})">${n.name}</a> (${n.birth_year??'?'}年生)`;
   if(n.cycle) s += ' <span class="warn">[循環]</span>';
   if(n.has_more) s += ` <button onclick="showPedigree(${n.id}, 10)">さらに遡る</button>`;
   const kids = [n.father, n.mother].filter(Boolean);
@@ -129,8 +165,73 @@ async function showPedigree(id, depth=5){
   const d = await (await fetch(`/observe/data/horse/${id}/descendants?limit=50`)).json();
   document.getElementById('descendants').innerHTML =
     `<h3>子孫（全${d.total}頭）</h3><ul>`+
-    d.descendants.map(c=>`<li>${'　'.repeat(c.generation-1)}<a onclick="showPedigree(${c.id})">${c.name}</a> (${c.birth_year??'?'}年生)</li>`).join('')+'</ul>';
+    d.descendants.map(c=>`<li>${'　'.repeat(c.generation-1)}<a onclick="showHorse(${c.id})">${c.name}</a> (${c.birth_year??'?'}年生)</li>`).join('')+'</ul>';
 }
+
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function bar(v){
+  if(v===null||v===undefined) return '—';
+  const pct=Math.max(0,Math.min(100,Math.round(v*100)));
+  return `<span class="bar"><i style="width:${pct}%"></i></span> ${pct}`;
+}
+function careerLine(c){
+  return `${c.starts}戦${c.wins}勝（重賞${c.graded_wins}勝）・獲得賞金 ${Math.round(c.prize).toLocaleString()}`;
+}
+async function showHorse(id){
+  const d=await (await fetch(`/observe/data/horse/${id}`)).json();
+  const card=document.getElementById('horseDetailCard');
+  card.style.display='';
+  document.getElementById('horseDetailTitle').textContent=
+    `${d.name}（${d.age}歳・${d.sex==='male'?'牡':'牝'}・${d.coat_label||''}）`;
+  let breeding='';
+  if(d.breeding){
+    const b=d.breeding;
+    breeding=`<div><h3>${b.role}としての成績</h3>
+      <p>生涯: 産駒${b.lifetime.foals}頭・勝ち上がり${b.lifetime.winners}頭
+      （${Math.round(b.lifetime.winner_rate*100)}%）・産駒${b.lifetime.wins}勝・
+      賞金 ${Math.round(b.lifetime.prize).toLocaleString()}</p>
+      <p>${b.this_year_label}年: 産駒${b.this_year.foals}頭・${b.this_year.wins}勝・
+      賞金 ${Math.round(b.this_year.prize).toLocaleString()}</p>
+      <p>受胎率: ${esc(b.fertility_label)}・推定 ${Math.round(b.estimated_fertility*100)}%・
+      実績 ${b.conceptions}/${b.matings}回${
+        b.conception_rate_actual!==null?'（'+Math.round(b.conception_rate_actual*100)+'%）':''}</p>
+      <h4>代表産駒</h4><ul>${b.best_foals.map(f=>
+        `<li><a onclick="showHorse(${f.id})">${esc(f.name)}</a> ${f.wins}勝・賞金 ${Math.round(f.prize).toLocaleString()}</li>`).join('')||'<li>まだいません</li>'}</ul></div>`;
+  }
+  document.getElementById('horseDetail').innerHTML=`
+    <div>${d.coat_svg||''}</div>
+    ${d.highlights.length?`<ul>${d.highlights.map(h=>`<li>${esc(h)}</li>`).join('')}</ul>`:''}
+    <div class="detail-grid">
+      <div><h3>ステータス</h3>
+        <p>スピード ${bar(d.speed)}<br>スタミナ ${bar(d.stamina)}<br>
+        健康 ${bar(d.health)}<br>メンタル ${bar(d.mental)}</p>
+        <p>気性: ${esc(d.temper)} / 脚質: ${esc(d.style)} / 状態: ${esc(d.status)}<br>
+        ${d.birth_year}年生 / 父: ${d.father_id?`<a onclick="showHorse(${d.father_id})">${esc(d.father)}</a>`:esc(d.father||'不明')} /
+        母: ${d.mother_id?`<a onclick="showHorse(${d.mother_id})">${esc(d.mother)}</a>`:esc(d.mother||'不明')}<br>
+        馬主: ${esc(d.owner||'—')} / 調教師: ${esc(d.trainer||'—')} /
+        生産者: ${esc(d.breeder||'—')}${
+          d.origin_world_name?`<br>出身世界: ${esc(d.origin_world_name)}（${esc(d.origin_world_id||'')}）`:''}</p></div>
+      <div><h3>戦績</h3>
+        <p>生涯: ${careerLine(d.career)}<br>${d.current_year}年: ${careerLine(d.career_this_year)}</p>
+        <h4>主な勝ち鞍</h4><ul>${d.major_wins.map(r=>
+          `<li>${r.year}年 ${esc(r.race_name)}（${esc(r.grade||'一般')}・${r.distance||'?'}m）</li>`).join('')||'<li>まだ勝利がありません</li>'}</ul>
+        <h4>直近の出走</h4><ul>${d.recent_results.map(r=>
+          `<li>${r.year}/${r.month}/${r.week} ${esc(r.race_name)} ${r.rank}着</li>`).join('')||'<li>出走歴がありません</li>'}</ul></div>
+      ${breeding}
+      <div><h3>この馬の出来事</h3>
+        <ul>${d.events.map(e=>`<li>${esc(e)}</li>`).join('')||'<li>記録はまだありません</li>'}</ul></div>
+    </div>
+    <p><button onclick="issueCodeFor(${d.id})">この馬の交換コード（パスワード）を生成する</button>
+    <span id="detailExMsg"></span></p>`;
+  card.scrollIntoView({behavior:'smooth'});
+  showPedigree(id);
+}
+async function issueCodeFor(id){
+  document.getElementById('exHorse').value=id;
+  await issueCode();
+  document.getElementById('detailExMsg').textContent='下の交換コード欄に生成しました';
+}
+
 async function evalMating(){
   const s = document.getElementById('sire').value, d = document.getElementById('dam').value;
   const ev = await (await fetch(`/observe/data/mating/evaluate?sire_id=${s}&dam_id=${d}`)).json();
