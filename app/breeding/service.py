@@ -385,6 +385,11 @@ def _career(rows):
             "prize": sum(r["prize"] or 0 for r in rows)}
 
 
+def _growth_view(horse, year):
+    from app.core.training import growth_view
+    return growth_view(horse, horse.trainer, _age(horse, year))
+
+
 def horse_detail(db, horse_id):
     """1頭の詳細: ステータス・戦績・繁殖成績・物語の材料。
 
@@ -482,6 +487,7 @@ def horse_detail(db, horse_id):
         "major_wins": major,
         "recent_results": rows[-10:][::-1],
         "breeding": breeding,
+        "growth": _growth_view(horse, year),
         "events": events,
         "highlights": highlights,
     }
@@ -673,11 +679,24 @@ def annual_breeding(db, year, rng=None):
                                f"{dam.name} が受胎（父 {sire.name}）"))
                 ability = ev["expected_ability"]
                 foal_trait = generate_fertility(rng, s_trait, d_trait)
+                from app.core.training import (generate_growth,
+                                               trait_of as _growth_of)
+                foal_growth = generate_growth(
+                    rng, sire=_growth_of(sire, rng),
+                    dam=_growth_of(dam, rng))
+                # 仔は到達上限より下から生まれ、調教で伸びていく。
+                # 早熟ほど上限に近い状態で、晩成ほど低く生まれる。
+                _frac = {"early": (0.78, 0.90), "normal": (0.68, 0.82),
+                         "late": (0.58, 0.72)}[foal_growth.kind]
+                foal_speed = max(0.25, foal_growth.ceiling_speed
+                                 * rng.uniform(*_frac))
+                foal_stamina = max(0.25, foal_growth.ceiling_stamina
+                                   * rng.uniform(*_frac))
                 foal = Horse(
                     name=names.generate(rng), birth_year=year + 1,
                     sex=rng.choice(["male", "female"]), color=dam.color,
-                    speed=max(0.25, min(0.92, ability + rng.gauss(0, 0.03))),
-                    stamina=max(0.25, min(0.92, ability + rng.gauss(0, 0.03))),
+                    speed=foal_speed,
+                    stamina=foal_stamina,
                     father_id=sire.horse_id, mother_id=dam.horse_id,
                     owner_id=rng.choice(owners).owner_id if owners else None,
                     trainer_id=(rng.choice(trainers).trainer_id
@@ -692,7 +711,11 @@ def annual_breeding(db, year, rng=None):
                     back_affinity=rng.uniform(0.85, 1.15),
                     fertility_base=foal_trait.base,
                     fertility_decline=foal_trait.decline,
-                    fertility_kind=foal_trait.kind)
+                    fertility_kind=foal_trait.kind,
+                    growth_kind=foal_growth.kind,
+                    ceiling_speed=foal_growth.ceiling_speed,
+                    ceiling_stamina=foal_growth.ceiling_stamina,
+                    growth_rate=foal_growth.growth_rate)
                 db.add(foal)
                 db.flush()
                 state.foals_bred += 1

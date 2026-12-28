@@ -270,7 +270,9 @@ async function showHorse(id){
         <p>気性: ${esc(d.temper)} / 脚質: ${esc(d.style)} / 状態: ${esc(d.status)}<br>
         ${d.birth_year}年生 / 父: ${d.father_id?`<a onclick="showHorse(${d.father_id})">${esc(d.father)}</a>`:esc(d.father||(d.founding?'創設世代（親なし）':'不明'))} /
         母: ${d.mother_id?`<a onclick="showHorse(${d.mother_id})">${esc(d.mother)}</a>`:esc(d.mother||(d.founding?'創設世代（親なし）':'不明'))}<br>
-        馬主: ${esc(d.owner||'—')} / 調教師: ${esc(d.trainer||'—')} /
+        馬主: ${esc(d.owner||'—')} / 調教師: ${esc(d.trainer||'—')}${d.growth?`<br>
+        成長タイプ: ${esc(d.growth.label)}（${esc(d.growth.room_label)}）/
+        調教師との相性: ${esc(d.growth.compatibility||'—')}`:''} /
         生産者: ${esc(d.breeder||'—')}${
           d.origin_world_name?`<br>出身世界: ${esc(d.origin_world_name)}（${esc(d.origin_world_id||'')}）`:''}</p></div>
       <div><h3>戦績</h3>

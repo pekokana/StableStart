@@ -69,6 +69,10 @@ class WorldSeeder:
 
                     speed=h["speed"],
                     stamina=h["stamina"],
+                    growth_kind=h.get("growth_kind"),
+                    ceiling_speed=h.get("ceiling_speed"),
+                    ceiling_stamina=h.get("ceiling_stamina"),
+                    growth_rate=h.get("growth_rate"),
                     health=h["health"],
 
                     fatigue=h["fatigue"],

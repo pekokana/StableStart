@@ -4,6 +4,15 @@ import hashlib
 from app.idle.coat import CoatGenotype
 from app.idle.names import NameDictionary
 from app.idle.people import generate_owner, generate_trainer
+from app.core.training import generate_growth
+
+
+def _growth_fields(rng, speed, stamina):
+    t = generate_growth(rng, speed, stamina)
+    return {"growth_kind": t.kind,
+            "ceiling_speed": t.ceiling_speed,
+            "ceiling_stamina": t.ceiling_stamina,
+            "growth_rate": t.growth_rate}
 
 
 def _stable_seed(base, part):
@@ -171,6 +180,8 @@ class WorldGenerator:
 
                 "speed": speed,
                 "stamina": stamina,
+                # 成長特性: 個体ごとの到達上限と早熟/晩成
+                **_growth_fields(rng, speed, stamina),
 
                 # SimulationEngineで使う要素
                 "fatigue": rng.uniform(0, 0.1),
