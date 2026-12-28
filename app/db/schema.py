@@ -148,6 +148,8 @@ class Horse(Base):
 
     owner_id = Column(Integer, ForeignKey("owners.owner_id"))
     trainer_id = Column(Integer, ForeignKey("trainers.trainer_id"))
+    # 生産者（配合を決めた牧場）。既存馬は NULL のまま有効
+    breeder_id = Column(Integer, ForeignKey("breeders.breeder_id"))
 
     status = Column(String)
 
@@ -388,3 +390,54 @@ class Snapshot(Base):
     week = Column(Integer)
 
     data = Column(Text)  # JSON保存
+
+# ==============================
+# 生産者（配合を担う牧場）
+# ==============================
+class Breeder(Base):
+    __tablename__ = "breeders"
+
+    breeder_id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String, index=True)
+    # stable 安定志向 / theory 理論派 / intuition 直観派 / gambler 勝負師
+    personality = Column(String)
+    money = Column(Float, default=500000)
+    status = Column(String, default="active")  # active / bankrupt
+    foals_bred = Column(Integer, default=0)
+    wins = Column(Integer, default=0)
+    prize_income = Column(Float, default=0.0)   # 生産者賞の累計
+    expenses = Column(Float, default=0.0)       # 種付け料・維持費の累計
+    country_id = Column(Integer, ForeignKey("countries.country_id"))
+    founded_year = Column(Integer)
+    bankrupt_year = Column(Integer)
+
+    horses = relationship("Horse", backref="breeder")
+
+
+class BreederFundHistory(Base):
+    """生産者の資金推移（年次）。破産ドラマを後から眺めるための記録。"""
+    __tablename__ = "breeder_fund_history"
+
+    history_id = Column(Integer, primary_key=True, autoincrement=True)
+    breeder_id = Column(Integer, ForeignKey("breeders.breeder_id"), index=True)
+    year = Column(Integer, index=True)
+    money = Column(Float)
+    prize_income = Column(Float, default=0.0)
+    expenses = Column(Float, default=0.0)
+
+
+class MatingRecord(Base):
+    """配合の記録。配合評価（インブリード/ニックス/系統活性）を残す。"""
+    __tablename__ = "mating_records"
+
+    mating_id = Column(Integer, primary_key=True, autoincrement=True)
+    year = Column(Integer, index=True)
+    breeder_id = Column(Integer, ForeignKey("breeders.breeder_id"))
+    sire_id = Column(Integer, ForeignKey("horses.horse_id"))
+    dam_id = Column(Integer, ForeignKey("horses.horse_id"))
+    foal_id = Column(Integer, ForeignKey("horses.horse_id"))
+    stud_fee = Column(Float)
+    score = Column(Float)
+    inbreeding_coefficient = Column(Float)
+    nick_score = Column(Float)
+    lineage_activity = Column(Float)
