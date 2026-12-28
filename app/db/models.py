@@ -14,7 +14,10 @@ from .schema import (
     Pedigree,
     HistoricalEvent,
     GenerationStat,
-    GameState
+    GameState,
+    Breeder,
+    BreederFundHistory,
+    MatingRecord
 )
 
 __all__ = [
@@ -33,5 +36,8 @@ __all__ = [
     "Pedigree",
     "HistoricalEvent",
     "GenerationStat",
-    "GameState"
+    "GameState",
+    "Breeder",
+    "BreederFundHistory",
+    "MatingRecord"
 ]
