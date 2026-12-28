@@ -1,6 +1,6 @@
 """Idle observation API. Additive router; existing endpoints untouched."""
 import time
-from fastapi import APIRouter
+from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import HTMLResponse
 from app.idle.clock import IdleClock, PRESETS
 from app.idle.runner import IdleRunner
@@ -45,6 +45,7 @@ def speed(preset: str):
 def status():
     return {"game": get_status_service(), "preset": _state.speed_preset,
             "offline_progress": _state.offline_progress, "seed": _state.seed_text,
+            "world_name": _state.world_name, "world_id": _state.world_id,
             "years_advanced_this_session": _runner.years_advanced}
 
 @router.get("/world")
@@ -56,3 +57,51 @@ def feed():
     return {"events": get_logs_service(),
             "generation": get_generation_stats(),
             "horses": get_horses_service()[:50]}
+
+
+@router.post("/world-name")
+def rename_world(payload: dict = Body(...)):
+    """世界名の変更（空欄でシード自動生成名に戻る）。"""
+    name = _state.rename_world(payload.get("world_name", ""))
+    _state.save(STATE_PATH)
+    return {"world_name": name, "world_id": _state.world_id}
+
+
+@router.get("/exchange/{horse_id}")
+def exchange_issue(horse_id: int):
+    """任意の馬の交換コードを発行する（現役・繁殖牝馬・種牡馬すべて可）。"""
+    from app.db.connection import SessionLocal
+    from app.db.models import Horse
+    from app.breeding.service import current_year
+    from app.exchange import issue_code
+    db = SessionLocal()
+    try:
+        horse = db.query(Horse).get(horse_id)
+        if horse is None:
+            raise HTTPException(404, "horse not found")
+        code = issue_code(db, horse, _state.world_name, _state.world_id,
+                          current_year(db))
+        return {"horse_id": horse_id, "name": horse.name, "code": code,
+                "world_name": _state.world_name, "world_id": _state.world_id}
+    finally:
+        db.close()
+
+
+@router.post("/exchange/import")
+def exchange_import(payload: dict = Body(...)):
+    """交換コードを貼り付けて取り込む。改ざん・二重取り込みは弾く。"""
+    from app.db.connection import SessionLocal
+    from app.exchange import ExchangeError, import_code
+    db = SessionLocal()
+    try:
+        from app.breeding.service import current_year
+        horse = import_code(db, payload.get("code", ""), current_year(db))
+        db.commit()
+        return {"id": horse.horse_id, "name": horse.name,
+                "origin_world_name": horse.origin_world_name,
+                "origin_world_id": horse.origin_world_id}
+    except ExchangeError as e:
+        db.rollback()
+        raise HTTPException(400, str(e))
+    finally:
+        db.close()
