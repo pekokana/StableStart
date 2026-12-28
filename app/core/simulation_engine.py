@@ -89,14 +89,20 @@ class SimulationEngine:
     # ==========================
     # 調教
     # ==========================
+    # 能力の理論上限。調教ではここに漸近するだけで到達しない
+    ABILITY_CAP = 0.98
+
     def training_phase(self):
         horses = self.horse_dao.list_active(self.db)
 
         for h in horses:
-            h.speed += 0.01
-            h.stamina += 0.01
-            h.fatigue += 0.05
-            h.health -= 0.01
+            # 逓減成長: 上限に近づくほど伸びが鈍る（100張り付き防止）
+            h.speed = min(self.ABILITY_CAP,
+                          h.speed + 0.004 * (self.ABILITY_CAP - h.speed))
+            h.stamina = min(self.ABILITY_CAP,
+                            h.stamina + 0.004 * (self.ABILITY_CAP - h.stamina))
+            h.fatigue = min(1.0, (h.fatigue or 0) + 0.05)
+            h.health = max(0.0, min(1.0, (h.health or 1.0) - 0.002))
 
     # ==========================
     # レース
@@ -228,7 +234,7 @@ class SimulationEngine:
                 week=self.week,
                 rank=i+1,
                 time=100 - i,
-                prize=10000 if i == 0 else 0
+                prize=(race.prize or 10000) if i == 0 else 0
             )
 
             self.db.add(result)
@@ -255,7 +261,7 @@ class SimulationEngine:
                 month=self.month,
                 week=self.week,
                 category="race",
-                description=f"{race.name}: {i+1}位 {horse.name}"
+                description=f"{race.name}（{race.grade}）: {i+1}位 {horse.name}"
             )
             self.db.add(event)
 
@@ -323,8 +329,15 @@ class SimulationEngine:
         horses = self.horse_dao.list_active(self.db)
 
         for h in horses:
-            if h.health < 0.2:
+            if h.health is not None and h.health < 0.05:
                 self.horse_dao.retire(self.db, h, "dead")
+            elif h.health is not None and h.health < 0.2:
+                # 健康悪化で引退し、繁殖入りする（即死ではない）
+                self.horse_dao.retire(self.db, h, "retired")
+                self.db.add(HistoricalEvent(
+                    year=self.year, month=self.month, week=self.week,
+                    category="lifecycle",
+                    description=f"{h.name} が健康悪化のため引退し繁殖入り"))
 
     # ==========================
     # 年末処理（超重要）
@@ -370,10 +383,64 @@ class SimulationEngine:
 
         self.db.add(stat)
 
+        # ライフサイクル: 幼駒のデビュー、競走馬の引退（繁殖入り）、
+        # 繁殖馬の死亡。繁殖シーズンの前に行い、その年の引退馬が
+        # 種牡馬・繁殖牝馬として候補に入るようにする
+        self.lifecycle_phase()
+
         # 繁殖シーズン（種付け→受胎判定→出産）。年の大きな流れの
         # 明示イベントとして年末処理から1回だけ呼ぶ（旧・年末配合
         # フェーズの置き換えで、二重には走らない）
         self.breeding_phase()
+
+    # ==========================
+    # ライフサイクル（世代交代）
+    # ==========================
+    def lifecycle_phase(self):
+        """年末の世代交代処理。
+
+        - 幼駒（status=young）は翌年に2歳になれば競走馬デビュー
+        - 競走馬は年齢とともに引退確率が上がり、引退して繁殖入り
+          （status=retired が種牡馬・繁殖牝馬）
+        - 繁殖馬は高齢で死亡する
+        創設世代だけの初期世界では、まず引退馬が現れてから
+        繁殖シーズンが成立する、という自然な流れになる。
+        """
+        from app.db.schema import Horse
+        next_year = self.year + 1
+        for h in self.db.query(Horse).all():
+            if h.status == "dead" or not h.birth_year:
+                continue
+            age_next = next_year - h.birth_year
+            rng = random.Random(f"lifecycle:{self.year}:{h.horse_id}")
+            if h.status == "young":
+                if age_next >= 2:
+                    h.status = "active"
+                    self.db.add(HistoricalEvent(
+                        year=next_year, month=1, week=1,
+                        category="lifecycle",
+                        description=f"{h.name} が競走馬としてデビュー"))
+            elif h.status == "active":
+                retire_p = {4: 0.08, 5: 0.25, 6: 0.45, 7: 0.70}.get(
+                    age_next, 1.0 if age_next >= 8 else 0.0)
+                if rng.random() < retire_p:
+                    h.status = "retired"
+                    role = "種牡馬" if h.sex == "male" else "繁殖牝馬"
+                    self.db.add(HistoricalEvent(
+                        year=self.year, month=12, week=4,
+                        category="lifecycle",
+                        description=f"{h.name}（{age_next}歳）が引退し"
+                                    f"{role}入り"))
+            elif h.status == "retired":
+                death_p = 1.0 if age_next >= 30 else (
+                    min(0.8, (age_next - 19) * 0.08) if age_next >= 20 else 0.0)
+                if rng.random() < death_p:
+                    h.status = "dead"
+                    self.db.add(HistoricalEvent(
+                        year=self.year, month=12, week=4,
+                        category="lifecycle",
+                        description=f"{h.name}（{age_next}歳）が死亡"))
+        self.db.flush()
 
     # ==========================
     # 繁殖シーズン（種付け→受胎判定→出産）
