@@ -18,6 +18,19 @@ button:disabled{opacity:.45} button.speed.active{background:#2e5f8a;color:#fff}
 .main-tabs button{font-size:1.05em;padding:.5em 1.2em}
 section.page{display:none} section.page.current{display:block}
 .detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:1em}
+.pedigree-wrap{overflow-x:auto}
+table.pedigree{border-collapse:collapse;width:auto;min-width:100%}
+table.pedigree th,table.pedigree td{border:1px solid #33475c;padding:.35em .5em;vertical-align:middle;min-width:9em}
+table.pedigree td.sire{background:#1d2f45}
+table.pedigree td.dam{background:#3a2436}
+table.pedigree td.subject{background:#2e5f8a;font-size:1.05em}
+table.pedigree td.unknown{color:#8fa3b5;background:#141e29}
+table.pedigree td.cross{outline:2px solid #ffb454;outline-offset:-2px}
+.ped-name{font-weight:bold}
+.ped-badge{display:inline-block;background:#33475c;border-radius:.8em;padding:.05em .55em;margin:.15em .15em 0 0;font-size:.8em}
+.ped-badge.cross{background:#8a5a1e;color:#fff}
+.ped-icon svg{vertical-align:middle}
+.ped-text{display:block;font-size:.85em;color:#c7d5e0}
 </style>
 </head><body>
 <h1>StableStart — 放置観賞</h1>
@@ -156,7 +169,7 @@ refresh(); loadWorld(); setInterval(refreshStatus,1000); setInterval(refreshFeed
 </div>
 </section>
 <section class="page" data-page="pedigree">
-<div class="card"><h2>血統（どこまでも遡れる）</h2>
+<div class="card"><h2>血統表（ダビスタ／ウイニングポスト風・どこまでも遡れる）</h2>
   <div id="pedigree">馬名をクリックすると詳細画面が開き、血統もここに表示します。「さらに遡る」で何世代でも展開できます。</div>
   <div id="descendants"></div>
 </div>
@@ -218,28 +231,60 @@ async function loadTab(key){
       if(typeof v==='number') v = Math.round(v*100)/100;
       return `<td>${v}</td>`;}).join('')+'</tr>').join('')+'</table>';
 }
-function treeHtml(n){
-  if(!n) return '';
-  let s = `<li><a onclick="showHorse(${n.id})">${n.name}</a> (${n.birth_year??'?'}年生)`;
-  if(n.founding) s += ' <span>[創設世代]</span>';
-  if(n.cycle) s += ' <span class="warn">[循環]</span>';
-  if(n.has_more) s += ` <button onclick="showPedigree(${n.id}, 10)">さらに遡る</button>`;
-  const kids = [n.father, n.mother].filter(Boolean);
-  if(kids.length) s += '<ul class="tree">'+kids.map(treeHtml).join('')+'</ul>';
-  return s+'</li>';
+// 血統表マスの表示項目はデータ駆動: APIの items（key/kind/label/value）を
+// kind ごとに描画する。項目を増やすときはサーバー側
+// app/breeding/pedigree_table.py の register_cell_field で登録するだけで、
+// ここに新しい kind を足す場合のみ描画を追加する。
+function pedItemHtml(item, cell){
+  if(item.kind==='title'){
+    return cell.id ? `<a class="ped-name" onclick="showHorse(${cell.id})">${esc(item.value)}</a>`
+                   : `<span class="ped-name">${esc(item.value)}</span>`;
+  }
+  if(item.kind==='icon'){
+    return `<span class="ped-icon">${item.icon_svg||''} ${esc(item.value||'')}</span>`;
+  }
+  if(item.kind==='badge'){
+    const cls = item.key==='cross' ? 'ped-badge cross' : 'ped-badge';
+    return `<span class="${cls}">${esc(item.value)}</span>`;
+  }
+  return `<span class="ped-text">${esc(item.value)}</span>`;
+}
+function pedigreeTableHtml(table){
+  const byRow = {};
+  table.cells.forEach(c=>{ (byRow[c.row] = byRow[c.row]||[]).push(c); });
+  let html = '<div class="pedigree-wrap"><table class="pedigree"><tr>'+
+    table.columns.map(c=>`<th>${esc(c.label)}</th>`).join('')+'</tr>';
+  for(let r=0;r<table.row_count;r++){
+    html += '<tr>';
+    (byRow[r]||[]).sort((a,b)=>a.generation-b.generation).forEach(c=>{
+      const cls = [c.generation===0?'subject':(c.side||''),
+                   c.unknown?'unknown':'', c.cross?'cross':''].join(' ');
+      html += `<td class="${cls}" rowspan="${c.rowspan}">`+
+        c.items.map(i=>pedItemHtml(i,c)).join('<br>')+
+        (c.has_more && c.id && c.generation===table.generations
+          ? `<br><button onclick="showPedigree(${c.id}, 5)">さらに遡る</button>` : '')+
+        '</td>';
+    });
+    html += '</tr>';
+  }
+  return html+'</table></div>';
 }
 async function showPedigree(id, depth=5){
   const tree = await (await fetch(`/observe/data/horse/${id}/pedigree?depth=${depth}`)).json();
+  const genButtons = [3,4,5,6].map(g=>
+    `<button onclick="showPedigree(${id}, ${g})"${g===depth?' disabled':''}>${g}代</button>`).join('');
   document.getElementById('pedigree').innerHTML =
-    `<h3>${tree.name} の血統（${depth}世代表示）</h3><ul class="tree">${treeHtml(tree)}</ul>`+
-    `<button onclick="showPedigree(${id}, ${depth+5})">さらに5世代遡る</button>` +
-    (tree.origin_world_name ? `<p>出身世界: ${tree.origin_world_name}（${tree.origin_world_id||''}）持ち込み血統: <pre>${JSON.stringify(tree.imported_pedigree,null,1)}</pre></p>` : '');
+    `<h3>${esc(tree.name)} の血統表（${tree.table.generations}代表示）</h3>`+
+    `<p>表示世代: ${genButtons}　父系は上（青）、母系は下（紫）。`+
+    `オレンジ枠はインブリードのクロス。マスの馬名クリックで詳細へ、`+
+    `最深世代の「さらに遡る」で何世代でも辿れます。</p>`+
+    pedigreeTableHtml(tree.table)+
+    (tree.origin_world_name ? `<p>出身世界: ${esc(tree.origin_world_name)}（${esc(tree.origin_world_id||'')}）持ち込み血統は表の中に「持ち込み血統」として表示しています。</p>` : '');
   const d = await (await fetch(`/observe/data/horse/${id}/descendants?limit=50`)).json();
   document.getElementById('descendants').innerHTML =
     `<h3>子孫（全${d.total}頭）</h3><ul>`+
-    d.descendants.map(c=>`<li>${'　'.repeat(c.generation-1)}<a onclick="showHorse(${c.id})">${c.name}</a> (${c.birth_year??'?'}年生)</li>`).join('')+'</ul>';
+    d.descendants.map(c=>`<li>${'　'.repeat(c.generation-1)}<a onclick="showHorse(${c.id})">${esc(c.name)}</a> (${c.birth_year??'?'}年生)</li>`).join('')+'</ul>';
 }
-
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 function bar(v){
   if(v===null||v===undefined) return '—';
