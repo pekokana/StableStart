@@ -1,0 +1,58 @@
+"""Idle observation API. Additive router; existing endpoints untouched."""
+import time
+from fastapi import APIRouter
+from fastapi.responses import HTMLResponse
+from app.idle.clock import IdleClock, PRESETS
+from app.idle.runner import IdleRunner
+from app.idle.state import IdleState
+from app.idle.worldgen import generate_world
+from app.services.simulation_service import run_year_service, get_status_service
+from app.services.query_service import get_logs_service, get_generation_stats, get_horses_service
+
+router = APIRouter(prefix="/idle", tags=["idle"])
+STATE_PATH = "idle_state.json"
+_state = IdleState.load(STATE_PATH)
+_clock = IdleClock.from_preset(_state.speed_preset, _state.offline_progress)
+_runner = IdleRunner(lambda: run_year_service(), _clock)
+
+@router.post("/start")
+def start():
+    elapsed = time.time() - _state.last_seen_epoch if _state.last_seen_epoch else 0
+    caught = _runner.catch_up_offline(elapsed)
+    _runner.start()
+    _state.running = True
+    _state.last_seen_epoch = time.time()
+    _state.save(STATE_PATH)
+    return {"running": True, "offline_years_caught_up": caught, "status": get_status_service()}
+
+@router.post("/pause")
+def pause():
+    _runner.stop()
+    _state.running = False
+    _state.last_seen_epoch = time.time()
+    _state.total_years_advanced += _runner.years_advanced
+    _state.save(STATE_PATH)
+    return {"running": False, "status": get_status_service()}
+
+@router.post("/speed/{preset}")
+def speed(preset: str):
+    _runner.set_speed(preset)
+    _state.speed_preset = preset
+    _state.save(STATE_PATH)
+    return {"preset": preset, "years_per_minute": PRESETS[preset]}
+
+@router.get("/status")
+def status():
+    return {"game": get_status_service(), "preset": _state.speed_preset,
+            "offline_progress": _state.offline_progress, "seed": _state.seed_text,
+            "years_advanced_this_session": _runner.years_advanced}
+
+@router.get("/world")
+def world(seed: str = "myworld"):
+    return generate_world(seed)
+
+@router.get("/feed")
+def feed():
+    return {"events": get_logs_service(),
+            "generation": get_generation_stats(),
+            "horses": get_horses_service()[:50]}
