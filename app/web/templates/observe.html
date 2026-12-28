@@ -155,7 +155,7 @@ async function loadWorld(){
   const seed=document.getElementById('seed').value;
   const w=await (await fetch('/idle/world?seed='+encodeURIComponent(seed))).json();
   document.getElementById('map').innerHTML=w.map_svg+
-    `<p>${w.map.kind} / 陸地率 ${w.map.land_ratio} / 地域: ${w.map.regions.map(r=>r.name).join(', ')}</p>`;
+    `<p>${w.map.kind} / 陸地率 ${w.map.land_ratio} / 国（6つ）: ${w.countries.map(c=>c.code+'国='+c.name).join(', ')}</p>`;
   document.getElementById('horses').innerHTML=w.countries.flatMap(c=>c.horses.slice(0,8))
     .map(h=>`<span class="horse">${h.coat_svg}<br>${h.name}<br>${h.coat_label}</span>`).join('');
   document.getElementById('people').innerHTML=w.countries.flatMap(c=>c.owners.slice(0,4))
@@ -187,7 +187,7 @@ refresh(); loadWorld(); refreshTrends(); setInterval(refreshStatus,1000); setInt
   検索: <input id="q" placeholder="名前で絞り込み">
   国: <select id="countryFilter"><option value="">すべての国</option></select>
   年（種牡馬/現役のみ、空欄=通算）: <input id="year" type="number" style="width:6em">
-  <label><input id="includeDead" type="checkbox"> 死亡馬も表示（殿堂）</label>
+  <label><input id="includeDead" type="checkbox"> 死亡馬・引退者も表示（殿堂）</label>
   <button onclick="loadTab(currentTab)">表示</button>
   <div id="table"></div>
 </div>
@@ -238,12 +238,20 @@ const TABS = {
     cols:['id','name','country_label','status','age','fertility_label','estimated_fertility','matings','conceptions','conception_rate_actual','foals','winners','winner_rate','wins','prize','best_foal']},
   lineages:    {label:'系統・系統活性', url:()=>'/observe/data/lineages',
     cols:['root_id','name','country_label','horses','foals','wins','prize','activity']},
-  trainers:    {label:'調教師ランキング', url:(q,y,c)=>'/observe/data/trainers?q='+q+(c?'&country_id='+c:'') ,
-    cols:['id','name','country_label','skill','personality','horses','starts','wins','prize']},
-  owners:      {label:'馬主一覧', url:(q,y,c)=>'/observe/data/owners?q='+q+(c?'&country_id='+c:'') ,
-    cols:['id','name','country_label','ideology','horses','wins','prize','money']},
-  hall:        {label:'国別表彰馬（殿堂）', url:(q,y,c)=>'/observe/data/hall-of-fame?'+(c?'country_id='+c+'&':'')+(y?'year='+y:''),
-    cols:['achieved_year','name','country_label','category_label','g1_wins','criteria','status','birth_year']},
+  sirelines:   {label:'系統確立', url:()=>'/observe/data/lineages/established',
+    cols:['root_id','name','country_label','established_label','descendants','active','graded_wins']},
+  families:    {label:'牝系確立', url:()=>'/observe/data/female-families',
+    cols:['root_id','name','country_label','established_label','descendants','broodmares','active','graded_wins','wins','prize']},
+  inbreeding:  {label:'インブリード一覧', url:(q,y,c,d)=>'/observe/data/inbreeding-patterns'+(d?'?include_inactive=true':''),
+    cols:['name','notation','country_label','foals','active_foals','wins','prize']},
+  nicks:       {label:'ニックス一覧', url:(q,y,c,d)=>'/observe/data/nick-patterns'+(d?'?include_inactive=true':''),
+    cols:['name','score','foals','active_foals','starts','wins']},
+  trainers:    {label:'調教師ランキング', url:(q,y,c,d)=>'/observe/data/trainers?q='+q+(c?'&country_id='+c+'&':'&')+(d?'include_retired=true':'') ,
+    cols:['id','name','country_label','status_label','age','retire_age','skill','personality','horses','starts','wins','prize']},
+  owners:      {label:'馬主一覧', url:(q,y,c,d)=>'/observe/data/owners?q='+q+(c?'&country_id='+c+'&':'&')+(d?'include_retired=true':'') ,
+    cols:['id','name','country_label','status_label','age','retire_age','ideology','horses','wins','prize','money']},
+  hall:        {label:'国別表彰（殿堂）', url:(q,y,c)=>'/observe/data/hall-of-fame?'+(c?'country_id='+c+'&':'')+(y?'year='+y:''),
+    cols:['achieved_year','name','country_label','category_label','g1_wins','criteria','status','age','birth_year']},
   breeders:    {label:'生産者ランキング', url:(q,y,c)=>'/observe/data/breeders'+(c?'?country_id='+c:''),
     cols:['id','name','country_label','personality_label','status','foals_bred','wins','prize_income','expenses','money']},
 };

@@ -51,7 +51,7 @@ class TestWorldgen(unittest.TestCase):
                          [c["name"] for c in w2["countries"]])
         self.assertEqual(w1["countries"][0]["horses"][0]["name"],
                          w2["countries"][0]["horses"][0]["name"])
-        self.assertEqual(len(w1["countries"]), 3)
+        self.assertEqual(len(w1["countries"]), 6)
 
 class TestRunnerState(unittest.TestCase):
     def test_step_carry(self):

@@ -77,19 +77,31 @@ def _ceiling(rng, current=None, parent_ceiling=None):
 
 
 def generate_growth(rng, speed=None, stamina=None,
-                    sire=None, dam=None):
-    """成長特性を生成する。父母がいれば上限とタイプを部分的に継承。"""
+                    sire=None, dam=None, broodmare_sire=None):
+    """成長特性を生成する。父母がいれば上限とタイプを部分的に継承。
+
+    母の父（母父）の影響も加味する: 到達上限は父40%・母40%・
+    母父20%の重みで混ざり、成長タイプも母父から引くことがある。
+    現実でも母父は能力・適性に影響すると言われる部分の反映。
+    """
     parents = [p for p in (sire, dam) if p is not None]
-    if parents and rng.random() < 0.55:
-        kind = rng.choice(parents).kind
+    weighted = [(p, 0.4) for p in parents]
+    if broodmare_sire is not None:
+        weighted.append((broodmare_sire, 0.2))
+    if weighted and rng.random() < 0.55:
+        kind = rng.choices([p.kind for p, _ in weighted],
+                           weights=[w for _, w in weighted])[0]
     else:
         kinds = list(GROWTH_KINDS)
         kind = rng.choices(
             kinds, weights=[GROWTH_KINDS[k]["weights"] for k in kinds])[0]
-    parent_speed = (sum(p.ceiling_speed for p in parents) / len(parents)
-                    if parents else None)
-    parent_stamina = (sum(p.ceiling_stamina for p in parents) / len(parents)
-                      if parents else None)
+    def _weighted(attr):
+        if not weighted:
+            return None
+        total_w = sum(w for _, w in weighted)
+        return sum(getattr(p, attr) * w for p, w in weighted) / total_w
+    parent_speed = _weighted("ceiling_speed")
+    parent_stamina = _weighted("ceiling_stamina")
     return GrowthTrait(
         kind=kind,
         ceiling_speed=_ceiling(rng, speed, parent_speed),

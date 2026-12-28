@@ -95,6 +95,15 @@ class Owner(Base):
 
     money = Column(Float)
 
+    # 定年制: 年齢と個人差のある定年年齢。既存セーブは NULL のまま
+    # 有効で、年末の人物世代交代時に補完される
+    age = Column(Integer)
+    retire_age = Column(Integer)
+    status = Column(String, default="active")  # active / retired
+    retired_year = Column(Integer)
+    silk_color = Column(String)
+    silk_pattern = Column(String)
+
     country_id = Column(Integer, ForeignKey("countries.country_id"))
 
     country = relationship("Country", back_populates="owners")
@@ -118,6 +127,10 @@ class Trainer(Base):
 
     age = Column(Integer)
     retire_age = Column(Integer)
+    status = Column(String, default="active")  # active / retired
+    retired_year = Column(Integer)
+    silk_color = Column(String)
+    silk_pattern = Column(String)
 
     country_id = Column(Integer, ForeignKey("countries.country_id"))
 
@@ -314,6 +327,11 @@ class RaceResult(Base):
     time = Column(Float)
     prize = Column(Float)
 
+    # 出走時点の馬主・調教師（表彰集計用スナップショット）。
+    # 旧結果は NULL で、集計時は馬の現在の所属で代替する
+    owner_id = Column(Integer, ForeignKey("owners.owner_id"))
+    trainer_id = Column(Integer, ForeignKey("trainers.trainer_id"))
+
     race = relationship("Race", back_populates="results")
     horse = relationship("Horse", back_populates="results")
 
@@ -485,6 +503,10 @@ class HallOfFameEntry(Base):
 
     entry_id = Column(Integer, primary_key=True, autoincrement=True)
     horse_id = Column(Integer, ForeignKey("horses.horse_id"), index=True)
+    # 人物の表彰（調教師・馬主のG1 15勝）。馬の表彰では NULL
+    trainer_id = Column(Integer, ForeignKey("trainers.trainer_id"),
+                        index=True)
+    owner_id = Column(Integer, ForeignKey("owners.owner_id"), index=True)
     country_id = Column(Integer, ForeignKey("countries.country_id"))
     category = Column(String, index=True)
     achieved_year = Column(Integer, index=True)
@@ -494,4 +516,8 @@ class HallOfFameEntry(Base):
     __table_args__ = (
         UniqueConstraint("horse_id", "category",
                          name="uq_hall_of_fame_horse_category"),
+        UniqueConstraint("trainer_id", "category",
+                         name="uq_hall_of_fame_trainer_category"),
+        UniqueConstraint("owner_id", "category",
+                         name="uq_hall_of_fame_owner_category"),
     )
