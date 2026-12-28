@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from app.api.sim_api import router
 from app.api.idle_api import router as idle_router
+from app.api.breeding_api import router as breeding_router
 from fastapi.responses import HTMLResponse
 from app.services.query_service import (
     get_logs_service,
@@ -22,6 +23,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 app.include_router(router)
 app.include_router(idle_router)
+app.include_router(breeding_router)
 # 静的ファイルとテンプレートの設定
 app.mount("/static", StaticFiles(directory="app/web/static"), name="static")
 
