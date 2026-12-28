@@ -344,3 +344,55 @@ flowchart LR
 |---|---|---|
 | GET | /idle/status | 動作状態（running）・速度・最終更新を含む状態 |
 | GET | /observe/data/horse/{id} | 馬の詳細（ステータス・戦績・繁殖成績） |
+
+## 12. Windows版（EXE）で遊ぶ・配る
+
+noteなどで知って「ダウンロードして遊びたい」人向けに、Python環境
+なしで動く Windows EXE 版を用意しています（Windows専用です）。
+
+### 遊ぶ人向け（ダウンロード版）
+
+1. GitHub Releases から `StableStart-windows.zip` をダウンロードし、
+   好きなフォルダに展開する
+2. フォルダ内の `StableStart.exe` をダブルクリックする
+3. ブラウザで観賞画面が自動で開く（開かない場合は
+   http://127.0.0.1:8000/observe を開く）
+4. 終了は、開いた黒いウィンドウ（コンソール）を閉じる
+
+- セーブデータ（`stablestart.db` / `idle_state.json`）は EXE と
+  同じフォルダに作られます。フォルダごと移動すれば続きも一緒に
+  移動できます
+- やり直したいときは、終了してからこの2ファイルを消して再起動
+- Windows SmartScreen の警告が出る場合があります（未署名のため）。
+  「詳細情報」→「実行」で起動できます。配布元が公式リポジトリの
+  Release であることを確認してください
+
+### 開発者向け（ビルド）
+
+Windows 上で、リポジトリ直下から:
+
+```powershell
+# uv が必要（https://docs.astral.sh/uv/）。Python は uv が取得します
+./scripts/build_windows.ps1
+# または scripts\build_windows.bat
+```
+
+- ビルド設定は `StableStart.spec`（PyInstaller、one-folder形式）。
+  テンプレート・静的ファイル・馬名辞書JSONを同梱します
+- 成果物は `dist/StableStart/StableStart.exe`。配布は
+  `dist/StableStart` フォルダを zip にします
+- 起動用エントリは `run_stablestart.py`（サーバー起動＋ブラウザで
+  観賞ページを開く。`--port` / `--no-browser` 対応）
+- データ保存先は環境変数 `STABLESTART_DATA_DIR` で上書きできます
+  （未指定時は EXE と同じフォルダ、開発時はカレントディレクトリ）
+
+### 開発者向け（リリース）
+
+GitHub Actions ワークフロー `.github/workflows/release-windows.yml`
+を用意してあります。
+
+- バージョンタグ（例: `v0.2.0`）を push すると、Windows ランナーで
+  EXE をビルドし、`StableStart-windows.zip` を添付した GitHub
+  Release が自動で作られます（リリースノート雛形入り）
+- 手動実行（workflow_dispatch）ではビルド成果物（artifact）のみ
+  作られ、Release は作られません。動作確認用に使えます

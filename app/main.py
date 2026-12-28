@@ -12,6 +12,7 @@ from app.services.query_service import (
 from contextlib import asynccontextmanager
 from app.services.bootstrap_service import bootstrap
 from app.core.templates import templates
+from app.paths import resource_path
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -27,7 +28,7 @@ app.include_router(router)
 app.include_router(idle_router)
 app.include_router(breeding_router)
 # 静的ファイルとテンプレートの設定
-app.mount("/static", StaticFiles(directory="app/web/static"), name="static")
+app.mount("/static", StaticFiles(directory=str(resource_path("app", "web", "static"))), name="static")
 
 # ==========================
 # ページルーティング

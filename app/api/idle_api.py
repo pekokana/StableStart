@@ -10,7 +10,9 @@ from app.services.simulation_service import run_year_service, get_status_service
 from app.services.query_service import get_logs_service, get_generation_stats, get_horses_service
 
 router = APIRouter(prefix="/idle", tags=["idle"])
-STATE_PATH = "idle_state.json"
+from app.paths import data_path
+
+STATE_PATH = str(data_path("idle_state.json"))
 _state = IdleState.load(STATE_PATH)
 _clock = IdleClock.from_preset(_state.speed_preset, _state.offline_progress)
 _runner = IdleRunner(lambda: run_year_service(), _clock)

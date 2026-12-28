@@ -1,7 +1,9 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-DB_URL = "sqlite:///stablestart.db"
+from app.paths import data_path
+
+DB_URL = f"sqlite:///{data_path('stablestart.db').as_posix()}"
 
 engine = create_engine(
     DB_URL,

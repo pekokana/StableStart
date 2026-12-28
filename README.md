@@ -12,6 +12,19 @@ StableStart は、競馬を題材にした **進化型エコシステムシミ�
 > 一覧・ランキング・血統の遡上、生産者と破産、繁殖シーズンと受胎率、
 > 世界名と馬の交換コードまで、使い方はすべてこちらにまとまっています。
 
+## Windows版（ダウンロードして遊ぶ）
+
+Python環境なしで遊べる Windows EXE 版を用意しています（Windows専用）。
+
+1. [GitHub Releases](https://github.com/pekokana/StableStart/releases) から
+   `StableStart-windows.zip` をダウンロードして展開する
+2. `StableStart.exe` をダブルクリックする
+3. ブラウザで観賞画面が開きます（開かない場合は http://127.0.0.1:8000/observe ）
+
+セーブデータは EXE と同じフォルダに作られます。詳しくは
+[マニュアル第12章](docs/manual.md)を参照してください。
+開発者向けのビルド・リリース手順も同章にあります。
+
 ## 必要環境
 
 | 必要なもの | バージョン・備考 |
