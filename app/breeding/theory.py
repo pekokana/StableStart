@@ -6,24 +6,30 @@ import math
 from .pedigree import _get, _hid, inbreeding_coefficient, sire_line_root
 
 
-def _wins_by_horse(results):
+def _wins_by_horse(results, current_year=None, half_life_years=8.0):
+    """勝ち数・出走数。current_year 指定時は経年で重みが減衰し、
+    ニックスの相性が世代交代とともに変わっていく。"""
     wins, starts, prize = {}, {}, {}
     for r in results:
         hid = _get(r, "horse_id")
-        starts[hid] = starts.get(hid, 0) + 1
+        weight = 1.0
+        if current_year is not None:
+            age = max(0, current_year - (_get(r, "year") or current_year))
+            weight = 0.5 ** (age / half_life_years)
+        starts[hid] = starts.get(hid, 0) + weight
         if _get(r, "rank") == 1:
-            wins[hid] = wins.get(hid, 0) + 1
+            wins[hid] = wins.get(hid, 0) + weight
         prize[hid] = prize.get(hid, 0) + (_get(r, "prize") or 0)
     return wins, starts, prize
 
 
-def nick_table(by_id, results, prior_strength=4.0):
+def nick_table(by_id, results, prior_strength=4.0, current_year=None):
     """Learn nick scores: key = (sire_line_root, broodmare_sire_line_root).
 
     Score is a Bayesian-smoothed win rate of offspring from that cross
     relative to the overall win rate, so a cross with few foals does not
     swing wildly. >1.0 = better than average (good nick)."""
-    wins, starts, _ = _wins_by_horse(results)
+    wins, starts, _ = _wins_by_horse(results, current_year)
     total_starts = sum(starts.values()) or 1
     base_rate = sum(wins.values()) / total_starts
     agg = {}
@@ -106,8 +112,79 @@ def evaluate_mating(by_id, results, sire_id, dam_id, current_year=None):
     # inbreeding effect: peak around F=3-6%, risk grows quadratically
     inbreed_bonus = 0.04 * math.exp(-((f - 0.045) ** 2) / (2 * 0.03 ** 2)) if f > 0 else 0.0
     inbreed_risk = max(0.0, f - 0.125) * 0.8
-    table = nick_table(by_id, results)
+    # インブリードされる対象馬（共通祖先）のステータス依存の継承。
+    # 濃いクロスほど、その馬の長所（能力・得意距離・馬場・脚質）も
+    # 短所（健康の弱さ・気性）も強く子孫に出る。
+    ancestor_effects = []
+    inherited = {"preferred_distance": None, "surface_preference": None,
+                 "running_style": None, "temper_risk": 0.0,
+                 "health_risk": 0.0, "ability_bonus": 0.0}
+    _dist_w = _dist_sum = 0.0
+    _surface_votes = {}
+    _style_votes = {}
+    for cross in crosses:
+        ancestor = by_id.get(cross.get("ancestor_id"))
+        if ancestor is None:
+            continue
+        # クロスの濃さ（近いほど強い）
+        strength = 0.5 ** ((cross.get("sire_side", 5) - 1)
+                           + (cross.get("dam_side", 5) - 1))
+        quality = ((_get(ancestor, "speed") or 0.5)
+                   + (_get(ancestor, "stamina") or 0.5)) / 2
+        health = _get(ancestor, "health")
+        temper = _get(ancestor, "temper")
+        effect = {
+            "ancestor_id": cross.get("ancestor_id"),
+            "name": _get(ancestor, "name"),
+            "notation": cross.get("notation"),
+            "strength": round(strength, 4),
+            "ability": round(quality, 3),
+            "preferred_distance": _get(ancestor, "preferred_distance"),
+            "surface_preference": _get(ancestor, "surface_preference"),
+            "running_style": _get(ancestor, "running_style"),
+            "temper": temper, "health": health,
+        }
+        ancestor_effects.append(effect)
+        inherited["ability_bonus"] += strength * (quality - 0.5) * 0.12
+        if health is not None and health < 0.6:
+            inherited["health_risk"] += strength * (0.6 - health)
+        if temper in ("fragile", "aggressive"):
+            inherited["temper_risk"] += strength * 0.5
+        dist = _get(ancestor, "preferred_distance")
+        if dist:
+            _dist_w += strength
+            _dist_sum += strength * dist
+        for key, votes in (("surface_preference", _surface_votes),
+                           ("running_style", _style_votes)):
+            value = _get(ancestor, key)
+            if value:
+                votes[value] = votes.get(value, 0.0) + strength
+    if _dist_w:
+        inherited["preferred_distance"] = int(
+            round(_dist_sum / _dist_w / 100) * 100)
+    if _surface_votes:
+        inherited["surface_preference"] = max(
+            _surface_votes, key=_surface_votes.get)
+    if _style_votes:
+        inherited["running_style"] = max(_style_votes, key=_style_votes.get)
+    inherited["ability_bonus"] = round(inherited["ability_bonus"], 4)
+    inherited["health_risk"] = round(inherited["health_risk"], 4)
+    inherited["temper_risk"] = round(inherited["temper_risk"], 4)
+    inbreed_bonus += inherited["ability_bonus"]
+    inbreed_risk += inherited["health_risk"] * 0.1
+    table = nick_table(by_id, results, current_year=current_year)
     nick = nick_score(table, by_id, sire_id, dam_id)
+    # ニックスの経年変化: 8年前時点の相性と比較し、勢いの向きを出す
+    nick_trend = 0.0
+    if current_year is not None:
+        past = nick_score(
+            nick_table(by_id, [r for r in results
+                               if (_get(r, "year") or current_year)
+                               <= current_year - 8],
+                       current_year=current_year - 8),
+            by_id, sire_id, dam_id)
+        nick_trend = round(nick["score"] - past["score"], 4)
+    nick = {**nick, "trend_8y": nick_trend}
     nick_bonus = (nick["score"] - 1.0) * 0.05
     activity = lineage_activity(by_id, results, current_year)
     root = sire_line_root(by_id, sire_id)
@@ -123,6 +200,8 @@ def evaluate_mating(by_id, results, sire_id, dam_id, current_year=None):
         "inbreeding_percent": round(f * 100, 2),
         "crosses": crosses,
         "inbreeding_bonus": round(inbreed_bonus, 4),
+        "inbreeding_ancestors": ancestor_effects,
+        "inherited_traits": inherited,
         "inbreeding_risk": round(inbreed_risk, 4),
         "nick": nick, "nick_bonus": round(nick_bonus, 4),
         "sire_line_root_id": root,
