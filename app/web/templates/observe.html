@@ -31,7 +31,7 @@ async function post(u){await fetch(u,{method:'POST'});refresh();}
 async function refresh(){
   const s=await (await fetch('/idle/status')).json();
   document.getElementById('status').textContent=
-    `${s.game.year}年 ${s.game.month}月 ${s.game.week}週 / 速度:${s.preset} / シード:${s.seed}`;
+    `${s.world_name}（${s.world_id}） ${s.game.year}年 ${s.game.month}月 ${s.game.week}週 / 速度:${s.preset} / シード:${s.seed}`;
   const f=await (await fetch('/idle/feed')).json();
   document.getElementById('feed').innerHTML=f.events.map(e=>`<li>${e.date} ${e.text}</li>`).join('');
   document.getElementById('gen').textContent=JSON.stringify(f.generation,null,1);
@@ -59,6 +59,15 @@ refresh(); loadWorld(); setInterval(refresh,5000);
   <div id="pedigree">一覧の馬名をクリックすると血統を表示します。「さらに遡る」で何世代でも展開できます。</div>
   <div id="descendants"></div>
 </div>
+<div class="card"><h2>世界名と馬の交換コード</h2>
+  世界名: <input id="worldName" placeholder="空欄で自動生成名">
+  <button onclick="renameWorld()">世界名を変更</button><br>
+  馬ID: <input id="exHorse" type="number" style="width:6em">
+  <button onclick="issueCode()">交換コードを発行</button><br>
+  <textarea id="exCode" rows="4" style="width:100%" placeholder="交換コードをここに貼り付け（発行結果もここに出ます）"></textarea><br>
+  <button onclick="importCode()">このコードを取り込む</button>
+  <span id="exMsg"></span>
+</div>
 <div class="card"><h2>配合評価</h2>
   種牡馬ID: <input id="sire" type="number" style="width:6em">
   繁殖牝馬ID: <input id="dam" type="number" style="width:6em">
@@ -68,7 +77,7 @@ refresh(); loadWorld(); setInterval(refresh,5000);
 <script>
 const TABS = {
   horses:      {label:'競走馬一覧', url:q=>'/observe/data/horses?q='+q,
-    cols:['id','name','sex','birth_year','status','wins','prize','father','mother','owner','trainer','breeder']},
+    cols:['id','name','sex','birth_year','status','wins','prize','father','mother','owner','trainer','breeder','origin_world_name']},
   active:      {label:'現役成績ランキング', url:(q,y)=>'/observe/data/rankings/active-horses'+(y?'?year='+y:''),
     cols:['id','name','starts','wins','graded_wins','prize','father','mother']},
   sires:       {label:'種牡馬ランキング', url:(q,y)=>'/observe/data/rankings/sires'+(y?'?year='+y:''),
@@ -115,7 +124,8 @@ async function showPedigree(id, depth=5){
   const tree = await (await fetch(`/observe/data/horse/${id}/pedigree?depth=${depth}`)).json();
   document.getElementById('pedigree').innerHTML =
     `<h3>${tree.name} の血統（${depth}世代表示）</h3><ul class="tree">${treeHtml(tree)}</ul>`+
-    `<button onclick="showPedigree(${id}, ${depth+5})">さらに5世代遡る</button>`;
+    `<button onclick="showPedigree(${id}, ${depth+5})">さらに5世代遡る</button>` +
+    (tree.origin_world_name ? `<p>出身世界: ${tree.origin_world_name}（${tree.origin_world_id||''}）持ち込み血統: <pre>${JSON.stringify(tree.imported_pedigree,null,1)}</pre></p>` : '');
   const d = await (await fetch(`/observe/data/horse/${id}/descendants?limit=50`)).json();
   document.getElementById('descendants').innerHTML =
     `<h3>子孫（全${d.total}頭）</h3><ul>`+
@@ -125,6 +135,25 @@ async function evalMating(){
   const s = document.getElementById('sire').value, d = document.getElementById('dam').value;
   const ev = await (await fetch(`/observe/data/mating/evaluate?sire_id=${s}&dam_id=${d}`)).json();
   document.getElementById('mating').textContent = JSON.stringify(ev, null, 1);
+}
+async function renameWorld(){
+  const r = await (await fetch('/idle/world-name',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({world_name:document.getElementById('worldName').value})})).json();
+  document.getElementById('exMsg').textContent = `世界名: ${r.world_name}（${r.world_id}）`; refresh();
+}
+async function issueCode(){
+  const id = document.getElementById('exHorse').value;
+  const r = await (await fetch('/idle/exchange/'+id)).json();
+  document.getElementById('exCode').value = r.code || JSON.stringify(r);
+  document.getElementById('exMsg').textContent = r.code ? `${r.name} の交換コード（出身: ${r.world_name}）` : '';
+}
+async function importCode(){
+  const res = await fetch('/idle/exchange/import',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({code:document.getElementById('exCode').value})});
+  const r = await res.json();
+  document.getElementById('exMsg').textContent = res.ok
+    ? `${r.name} を取り込みました（出身世界: ${r.origin_world_name}）` : ('取り込み失敗: '+(r.detail||''));
+  loadTab(currentTab);
 }
 loadTab('horses');
 </script>
