@@ -78,6 +78,9 @@ table.pedigree td.cross{outline:2px solid #ffb454;outline-offset:-2px}
 </div>
 </section>
 <section class="page" data-page="observe">
+<div class="card"><h2>世界観・勢力・国ごとのトレンド</h2>
+  <div id="worldTrends">読み込み中…</div>
+</div>
 <div class="card"><h2>世界地図</h2>
   <div id="map"></div><div id="people"></div>
 </div>
@@ -86,6 +89,7 @@ table.pedigree td.cross{outline:2px solid #ffb454;outline-offset:-2px}
 <div class="card"><h2>馬たち</h2><div id="horses"></div></div>
 </section>
 <script>
+function esc(s){return String(s??'').replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 function showPage(page){
   document.querySelectorAll('section.page').forEach(s=>
     s.classList.toggle('current', s.dataset.page===page));
@@ -113,6 +117,33 @@ async function refreshStatus(){
     '初回セットアップ: 自動生成の世界が仮に用意されています。そのまま使うか、シードと世界名を決めて作り直してください。';
   document.getElementById('statusSub').textContent=
     `このセッションで進んだ年数: ${s.years_advanced_this_session}年 / 最終更新: ${fmtTime(s.last_tick_epoch)} / 現在時刻: ${fmtTime(s.server_time_epoch)}`;
+}
+async function refreshTrends(){
+  try{
+    const t=await (await fetch('/observe/data/world-trends')).json();
+    const sel=document.getElementById('countryFilter');
+    if(sel.options.length<=1){
+      t.countries.forEach(c=>{const o=document.createElement('option');
+        o.value=c.country_id; o.textContent=c.country_label; sel.appendChild(o);});
+    }
+    document.getElementById('worldTrends').innerHTML=
+      `<p>${t.year}年（開始から${t.years_since_start}年）: ${esc(t.era)}<br>`+
+      `最強勢力: <b>${esc(t.dominant_country||'—')}</b></p>`+
+      '<table><tr><th>国</th><th>勢力</th><th>現役/繁殖</th><th>平均能力(速/持)</th>'+
+      '<th>今年の勝ち・重賞・賞金</th><th>馬主思想</th><th>調教師技量</th><th>生産者</th><th>注目の系統</th></tr>'+
+      t.countries.map(c=>`<tr><td>${esc(c.country_label)}</td>`+
+        `<td>${Math.round(c.power_share*100)}%</td>`+
+        `<td>${c.active_horses}/${c.retired_horses}頭</td>`+
+        `<td>${c.avg_speed}/${c.avg_stamina}</td>`+
+        `<td>${c.wins_this_year}勝・重賞${c.graded_wins_this_year}勝・${Math.round(c.prize_this_year).toLocaleString()}</td>`+
+        `<td>${Object.entries(c.ideology).map(([k,v])=>k+':'+v).join(' ')}</td>`+
+        `<td>${Object.entries(c.trainer_skills).map(([k,v])=>k+':'+v).join(' ')}</td>`+
+        `<td>活動${c.breeders_active}・破産${c.breeders_bankrupt}</td>`+
+        `<td>${c.top_lineage?esc(c.top_lineage.name)+'系（活性'+c.top_lineage.activity+'）':'—'}</td></tr>`).join('')+
+      '</table>'+
+      `<p>新しい系統: ${t.emerging_lineages.map(e=>esc(e.name)+'系（'+esc(e.country_label||'')+'）').join('、')||'まだありません'}<br>`+
+      `衰退した系統: ${t.declining_lineages.map(e=>esc(e.name)+'系').join('、')||'まだありません'}</p>`;
+  }catch(e){ document.getElementById('worldTrends').textContent='トレンド取得失敗'; }
 }
 async function refreshFeed(){
   const f=await (await fetch('/idle/feed')).json();
@@ -142,7 +173,7 @@ async function setupWorld(recreate){
     ('失敗: '+(r.detail||''));
   loadWorld(); refresh();
 }
-refresh(); loadWorld(); setInterval(refreshStatus,1000); setInterval(refreshFeed,5000);
+refresh(); loadWorld(); refreshTrends(); setInterval(refreshStatus,1000); setInterval(refreshFeed,5000); setInterval(refreshTrends,15000);
 </script>
 <section class="page" data-page="pedigree">
 <div class="card" id="horseDetailCard" style="display:none">
@@ -154,7 +185,9 @@ refresh(); loadWorld(); setInterval(refreshStatus,1000); setInterval(refreshFeed
 <div class="card"><h2>一覧・ランキング</h2>
   <div class="tabs" id="tabs"></div>
   検索: <input id="q" placeholder="名前で絞り込み">
+  国: <select id="countryFilter"><option value="">すべての国</option></select>
   年（種牡馬/現役のみ、空欄=通算）: <input id="year" type="number" style="width:6em">
+  <label><input id="includeDead" type="checkbox"> 死亡馬も表示（殿堂）</label>
   <button onclick="loadTab(currentTab)">表示</button>
   <div id="table"></div>
 </div>
@@ -162,6 +195,9 @@ refresh(); loadWorld(); setInterval(refreshStatus,1000); setInterval(refreshFeed
 <section class="page" data-page="races">
 <div class="card"><h2>レース一覧</h2>
   <div id="raceList">読み込み中…</div>
+</div>
+<div class="card"><h2>レースごとの各年度勝ち馬</h2>
+  <div id="raceHistory">レース一覧のレース名をクリックすると、各年度の勝ち馬が年順に表示されます。</div>
 </div>
 <div class="card"><h2>年ごとの勝ち馬</h2>
   年: <select id="winnerYear" onchange="loadWinners()"></select>
@@ -192,22 +228,24 @@ refresh(); loadWorld(); setInterval(refreshStatus,1000); setInterval(refreshFeed
 </div>
 <script>
 const TABS = {
-  horses:      {label:'競走馬一覧', url:q=>'/observe/data/horses?q='+q,
-    cols:['id','name','sex','birth_year','status','wins','prize','father','mother','owner','trainer','breeder','origin_world_name']},
-  active:      {label:'現役成績ランキング', url:(q,y)=>'/observe/data/rankings/active-horses'+(y?'?year='+y:''),
-    cols:['id','name','starts','wins','graded_wins','prize','father','mother']},
-  sires:       {label:'種牡馬ランキング', url:(q,y)=>'/observe/data/rankings/sires'+(y?'?year='+y:''),
-    cols:['id','name','age','fertility_label','estimated_fertility','matings','conceptions','conception_rate_actual','foals','winners','winner_rate','wins','graded_wins','prize','best_foal']},
-  broodmares:  {label:'繁殖牝馬ランキング', url:(q,y)=>'/observe/data/rankings/broodmares'+(y?'?year='+y:''),
-    cols:['id','name','age','fertility_label','estimated_fertility','matings','conceptions','conception_rate_actual','foals','winners','winner_rate','wins','prize','best_foal']},
+  horses:      {label:'競走馬一覧', url:(q,y,c)=>'/observe/data/horses?q='+q+(c?'&country_id='+c:'') ,
+    cols:['id','name','country_label','sex','birth_year','status','wins','prize','father','mother','owner','trainer','breeder','origin_world_name']},
+  active:      {label:'現役成績ランキング', url:(q,y,c)=>'/observe/data/rankings/active-horses?'+(y?'year='+y+'&':'')+(c?'country_id='+c:''),
+    cols:['id','name','country_label','starts','wins','graded_wins','prize','father','mother']},
+  sires:       {label:'種牡馬ランキング', url:(q,y,c,d)=>'/observe/data/rankings/sires?'+(y?'year='+y+'&':'')+(c?'country_id='+c+'&':'')+(d?'include_dead=true':''),
+    cols:['id','name','country_label','status','age','fertility_label','estimated_fertility','matings','conceptions','conception_rate_actual','foals','winners','winner_rate','wins','graded_wins','prize','best_foal']},
+  broodmares:  {label:'繁殖牝馬ランキング', url:(q,y,c,d)=>'/observe/data/rankings/broodmares?'+(y?'year='+y+'&':'')+(c?'country_id='+c+'&':'')+(d?'include_dead=true':''),
+    cols:['id','name','country_label','status','age','fertility_label','estimated_fertility','matings','conceptions','conception_rate_actual','foals','winners','winner_rate','wins','prize','best_foal']},
   lineages:    {label:'系統・系統活性', url:()=>'/observe/data/lineages',
-    cols:['root_id','name','horses','foals','wins','prize','activity']},
-  trainers:    {label:'調教師ランキング', url:q=>'/observe/data/trainers?q='+q,
-    cols:['id','name','skill','personality','horses','starts','wins','prize']},
-  owners:      {label:'馬主一覧', url:q=>'/observe/data/owners?q='+q,
-    cols:['id','name','ideology','horses','wins','prize','money']},
-  breeders:    {label:'生産者ランキング', url:()=>'/observe/data/breeders',
-    cols:['id','name','personality_label','status','foals_bred','wins','prize_income','expenses','money']},
+    cols:['root_id','name','country_label','horses','foals','wins','prize','activity']},
+  trainers:    {label:'調教師ランキング', url:(q,y,c)=>'/observe/data/trainers?q='+q+(c?'&country_id='+c:'') ,
+    cols:['id','name','country_label','skill','personality','horses','starts','wins','prize']},
+  owners:      {label:'馬主一覧', url:(q,y,c)=>'/observe/data/owners?q='+q+(c?'&country_id='+c:'') ,
+    cols:['id','name','country_label','ideology','horses','wins','prize','money']},
+  hall:        {label:'国別表彰馬（殿堂）', url:(q,y,c)=>'/observe/data/hall-of-fame?'+(c?'country_id='+c+'&':'')+(y?'year='+y:''),
+    cols:['achieved_year','name','country_label','category_label','g1_wins','criteria','status','birth_year']},
+  breeders:    {label:'生産者ランキング', url:(q,y,c)=>'/observe/data/breeders'+(c?'?country_id='+c:''),
+    cols:['id','name','country_label','personality_label','status','foals_bred','wins','prize_income','expenses','money']},
 };
 let currentTab = 'horses';
 document.getElementById('tabs').innerHTML = Object.entries(TABS)
@@ -217,7 +255,9 @@ async function loadTab(key){
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active', b.dataset.tab===key));
   const q = encodeURIComponent(document.getElementById('q').value);
   const y = document.getElementById('year').value;
-  const rows = await (await fetch(TABS[key].url(q,y))).json();
+  const c = document.getElementById('countryFilter').value;
+  const d = document.getElementById('includeDead').checked;
+  const rows = await (await fetch(TABS[key].url(q,y,c,d))).json();
   const cols = TABS[key].cols;
   document.getElementById('table').innerHTML =
     '<table><tr>'+cols.map(c=>`<th>${c}</th>`).join('')+'</tr>'+
@@ -322,7 +362,7 @@ async function showHorse(id){
       <div><h3>ステータス</h3>
         <p>スピード ${bar(d.speed)}<br>スタミナ ${bar(d.stamina)}<br>
         健康 ${bar(d.health)}<br>メンタル ${bar(d.mental)}</p>
-        <p>気性: ${esc(d.temper)} / 脚質: ${esc(d.style)} / 状態: ${esc(d.status)}<br>
+        <p>気性: ${esc(d.temper)} / 脚質: ${esc(d.style)} / 状態: ${esc(d.status)} / 国: ${esc(d.country_label||'—')}<br>得意距離: ${d.preferred_distance?d.preferred_distance+'m':'—'} / 馬場適性: ${esc(d.surface_preference||'—')}<br>
         ${d.birth_year}年生 / 父: ${d.father_id?`<a onclick="showHorse(${d.father_id})">${esc(d.father)}</a>`:esc(d.father||(d.founding?'創設世代（親なし）':'不明'))} /
         母: ${d.mother_id?`<a onclick="showHorse(${d.mother_id})">${esc(d.mother)}</a>`:esc(d.mother||(d.founding?'創設世代（親なし）':'不明'))}<br>
         馬主: ${esc(d.owner||'—')} / 調教師: ${esc(d.trainer||'—')}${d.growth?`<br>
@@ -381,10 +421,22 @@ async function loadRaces(){
   const races = await (await fetch('/observe/data/races')).json();
   document.getElementById('raceList').innerHTML =
     '<table><tr><th>開催</th><th>レース名</th><th>グレード</th><th>距離</th><th>優勝賞金</th><th>国</th></tr>'+
-    races.map(r=>`<tr><td>${r.month}月${r.week}週</td><td>${esc(r.name)}</td><td>${esc(r.grade||'')}</td>`+
+    races.map(r=>`<tr><td>${r.month}月${r.week}週</td><td><a onclick="loadRaceHistory(${r.id})">${esc(r.name)}</a></td><td>${esc(r.grade||'')}</td>`+
       `<td>${r.distance||'?'}m</td><td>${Math.round(r.prize||0).toLocaleString()}</td><td>${esc(r.country||'')}</td></tr>`).join('')+
     '</table>';
   await loadWinners();
+}
+async function loadRaceHistory(raceId){
+  const d = await (await fetch('/observe/data/races/'+raceId+'/winners')).json();
+  document.getElementById('raceHistory').innerHTML =
+    `<h3>${esc(d.country_label||'')} ${esc(d.race_name)}（${esc(d.grade||'')}・${d.distance||'?'}m）歴代勝ち馬</h3>`+
+    (d.years.length ?
+      '<table><tr><th>年度</th><th>1・2・3位</th></tr>'+
+      d.years.map(y=>`<tr><td>${y.year}年</td><td>`+
+        y.podium.map(p=>`${p.rank}位 <a onclick="showHorse(${p.horse_id})">${esc(p.horse_name||'')}</a>`+
+          `${p.country_label?'（'+esc(p.country_label)+'）':''}`).join('<br>')+
+        '</td></tr>').join('')+'</table>'
+      : '<p>まだ開催記録がありません。</p>');
 }
 async function loadWinners(){
   const sel = document.getElementById('winnerYear');
@@ -393,9 +445,12 @@ async function loadWinners(){
   sel.innerHTML = d.years.map(yy=>`<option value="${yy}"${yy===d.year?' selected':''}>${yy}年</option>`).join('')
     || `<option value="${d.year}">${d.year}年</option>`;
   document.getElementById('winnerList').innerHTML = d.winners.length ?
-    '<table><tr><th>開催</th><th>レース名</th><th>グレード</th><th>勝ち馬</th><th>賞金</th></tr>'+
-    d.winners.map(w=>`<tr><td>${w.month}月${w.week}週</td><td>${esc(w.race_name||'')}</td><td>${esc(w.grade||'')}</td>`+
-      `<td><a onclick="showHorse(${w.horse_id})">${esc(w.horse_name||'')}</a></td>`+
+    '<table><tr><th>開催</th><th>国</th><th>レース名</th><th>グレード・距離</th><th>1・2・3位</th><th>優勝賞金</th></tr>'+
+    d.winners.map(w=>`<tr><td>${w.month}月${w.week}週</td><td>${esc(w.country_label||'')}</td>`+
+      `<td><a onclick="loadRaceHistory(${w.race_id})">${esc(w.race_name||'')}</a></td><td>${esc(w.grade||'')}・${w.distance||'?'}m</td>`+
+      `<td>${(w.podium&&w.podium.length?w.podium:[{rank:1,horse_id:w.horse_id,horse_name:w.horse_name}])`+
+      `.map(p=>`${p.rank}位 <a onclick="showHorse(${p.horse_id})">${esc(p.horse_name||'')}</a>`+
+      `${p.country_label?'（'+esc(p.country_label)+'）':''}`).join('<br>')}</td>`+
       `<td>${Math.round(w.prize||0).toLocaleString()}</td></tr>`).join('')+'</table>'
     : `<p>${d.year}年の勝ち馬記録はまだありません。</p>`;
 }
