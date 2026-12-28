@@ -242,7 +242,7 @@ def _parent_ranking(db, parent_attr, year=None, limit=50):
             continue
         a = agg.setdefault(pid, {"foals": 0, "winners": 0, "starts": 0,
                                  "wins": 0, "prize": 0.0, "graded_wins": 0,
-                                 "best_foal": None, "best_prize": -1})
+                                 "best_foal": None, "best_foal_id": None, "best_prize": -1})
         s = stats.get(h.horse_id, {"starts": 0, "wins": 0, "prize": 0.0,
                                    "graded_wins": 0})
         if year is None or s["starts"] > 0:
@@ -256,12 +256,13 @@ def _parent_ranking(db, parent_attr, year=None, limit=50):
         if s["prize"] > a["best_prize"]:
             a["best_prize"] = s["prize"]
             a["best_foal"] = h.name
+            a["best_foal_id"] = h.horse_id
     # 種付け実績はあるが産駒がいない馬（低受胎で不受胎続き等）も載せる
     sex = "male" if parent_attr == "father_id" else "female"
     for hid in fstats:
         if hid in by_id and hid not in agg and by_id[hid].sex == sex:
             agg[hid] = {"foals": 0, "winners": 0, "starts": 0, "wins": 0,
-                        "prize": 0.0, "graded_wins": 0, "best_foal": None,
+                        "prize": 0.0, "graded_wins": 0, "best_foal": None, "best_foal_id": None,
                         "best_prize": -1}
     out = []
     for pid, a in agg.items():
@@ -343,6 +344,144 @@ def breeder_ranking(db):
                     "bankrupt_year": b.bankrupt_year, "history": history})
     out.sort(key=lambda d: (-(d["prize_income"] or 0), -(d["wins"] or 0)))
     return out
+
+
+
+# ---------------- horse detail（思い入れ画面） ----------------
+
+_COAT_GENOTYPES = {
+    "black": dict(extension=("E", "E"), agouti=("a", "a")),
+    "bay": dict(extension=("E", "E"), agouti=("A", "A")),
+    "chestnut": dict(extension=("e", "e"), agouti=("A", "A")),
+    "grey": dict(grey=("G", "g")),
+    "palomino": dict(extension=("e", "e"), cream=("Cr", "n")),
+    "buckskin": dict(extension=("E", "E"), agouti=("A", "A"),
+                     cream=("Cr", "n")),
+}
+_COAT_LABELS_JA = {"鹿毛": "bay", "青毛": "black", "栗毛": "chestnut",
+                   "芦毛": "grey", "月毛": "palomino", "河原毛": "buckskin",
+                   "黒鹿毛": "bay"}
+
+
+def _coat_view(color):
+    """DBの color（phenotype名 or 日本語）から毛色ラベルとSVGを作る。"""
+    from app.idle.coat import COATS, CoatGenotype, coat_svg
+    key = color if color in COATS else _COAT_LABELS_JA.get(color)
+    if key is None:
+        return {"color": color, "coat_label": color, "coat_svg": None}
+    genotype = CoatGenotype(**_COAT_GENOTYPES.get(key, {}))
+    return {"color": key, "coat_label": COATS[key][0],
+            "coat_svg": coat_svg(genotype, size=96)}
+
+
+def _career(rows):
+    return {"starts": len(rows),
+            "wins": sum(1 for r in rows if r["rank"] == 1),
+            "graded_wins": sum(1 for r in rows if r["rank"] == 1
+                               and r["grade"] in ("G1", "G2", "G3")),
+            "prize": sum(r["prize"] or 0 for r in rows)}
+
+
+def horse_detail(db, horse_id):
+    """1頭の詳細: ステータス・戦績・繁殖成績・物語の材料。
+
+    現役は生涯＋今年の戦績、種牡馬・繁殖牝馬は産駒成績の
+    その年分と生涯分、受胎率実績、代表産駒まで含める。
+    """
+    horse = db.query(Horse).get(horse_id)
+    if horse is None:
+        return None
+    year = current_year(db)
+    races = {r.race_id: r for r in db.query(Race).all()}
+    rows = []
+    for r in db.query(RaceResult).filter(
+            RaceResult.horse_id == horse_id).all():
+        race = races.get(r.race_id)
+        rows.append({"year": r.year, "month": r.month, "week": r.week,
+                     "rank": r.rank, "prize": r.prize or 0,
+                     "race_name": race.name if race else None,
+                     "grade": race.grade if race else None,
+                     "distance": race.distance if race else None})
+    rows.sort(key=lambda x: (x["year"], x["month"], x["week"]))
+    by_year = {}
+    for r in rows:
+        by_year.setdefault(r["year"], []).append(r)
+    major = sorted([r for r in rows if r["rank"] == 1],
+                   key=lambda r: (r["grade"] not in ("G1", "G2", "G3"),
+                                  -r["prize"]))[:10]
+
+    # 繁殖成績（産駒がいる、または種付け実績がある場合）
+    foals = foals_of(db, horse_id)
+    fstats = _fertility_stats(db)
+    breeding = None
+    if foals or fstats.get(horse_id, {}).get("matings"):
+        def parent_stats(y):
+            stats = _result_stats(db, y)
+            agg = {"foals": 0, "winners": 0, "starts": 0, "wins": 0,
+                   "graded_wins": 0, "prize": 0.0}
+            for f in foals:
+                s = stats.get(f["id"], {"starts": 0, "wins": 0,
+                                        "prize": 0.0, "graded_wins": 0})
+                if y is None or s["starts"] > 0:
+                    agg["foals"] += 1
+                for k in ("starts", "wins", "graded_wins", "prize"):
+                    agg[k] += s[k]
+                if s["wins"] > 0:
+                    agg["winners"] += 1
+            agg["winner_rate"] = round(agg["winners"] / agg["foals"], 4) \
+                if agg["foals"] else 0.0
+            return agg
+        breeding = {
+            "role": "種牡馬" if horse.sex == "male" else "繁殖牝馬",
+            "lifetime": parent_stats(None),
+            "this_year": parent_stats(year),
+            "this_year_label": year,
+            "best_foals": foals[:5],
+            **_fertility_fields(db, horse, year, fstats),
+        }
+
+    events = [e.description for e in db.query(HistoricalEvent)
+              .filter(HistoricalEvent.description.contains(horse.name))
+              .order_by(HistoricalEvent.year.desc(),
+                        HistoricalEvent.month.desc()).limit(20).all()]
+
+    career = _career(rows)
+    highlights = []
+    if major:
+        top = major[0]
+        highlights.append(f"主な勝ち鞍: {top['year']}年 {top['race_name']}"
+                          f"（{top['grade'] or '一般'}）")
+    if career["wins"]:
+        highlights.append(f"通算{career['starts']}戦{career['wins']}勝、"
+                          f"獲得賞金{career['prize']:,.0f}")
+    if breeding and breeding["best_foals"]:
+        best = breeding["best_foals"][0]
+        highlights.append(f"代表産駒: {best['name']}"
+                          f"（{best['wins']}勝・賞金{best['prize']:,.0f}）")
+    if getattr(horse, "origin_world_name", None):
+        highlights.append(f"{horse.origin_world_name}から持ち込まれた馬")
+
+    return {
+        **_horse_dict(horse),
+        **_coat_view(horse.color),
+        "age": _age(horse, year), "current_year": year,
+        "health": horse.health, "fatigue": horse.fatigue,
+        "mental": horse.mental, "start_skill": horse.start_skill,
+        "control": horse.control,
+        "front_affinity": horse.front_affinity,
+        "back_affinity": horse.back_affinity,
+        "owner_id": horse.owner_id, "trainer_id": horse.trainer_id,
+        "breeder_id": getattr(horse, "breeder_id", None),
+        "career": career,
+        "career_this_year": _career(by_year.get(year, [])),
+        "career_by_year": [{"year": y, **_career(rs)}
+                           for y, rs in sorted(by_year.items())],
+        "major_wins": major,
+        "recent_results": rows[-10:][::-1],
+        "breeding": breeding,
+        "events": events,
+        "highlights": highlights,
+    }
 
 
 def pedigree_view(db, horse_id, depth=5):
