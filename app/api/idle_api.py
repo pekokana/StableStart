@@ -72,6 +72,7 @@ def status():
             "started_epoch": _runner.started_epoch,
             "offline_progress": _state.offline_progress, "seed": _state.seed_text,
             "world_name": _state.world_name, "world_id": _state.world_id,
+            "configured": _state.configured,
             "years_advanced_this_session": _runner.years_advanced}
 
 @router.get("/world")
@@ -131,3 +132,37 @@ def exchange_import(payload: dict = Body(...)):
         raise HTTPException(400, str(e))
     finally:
         db.close()
+
+
+@router.post("/world-setup")
+def world_setup(payload: dict = Body(...)):
+    """世界セットアップ。
+
+    recreate=False: いまの世界をそのまま使う（世界名だけ確定）。
+    recreate=True: 既存データを全て消し、シード/キーワードと世界名で
+    世界を再作成して遊ぶ。破壊的なので confirm=True が必須。
+    """
+    seed = (payload.get("seed") or "").strip() or "myworld"
+    name = (payload.get("world_name") or "").strip()
+    if not payload.get("recreate"):
+        if name:
+            _state.rename_world(name)
+        _state.configured = True
+        _state.save(STATE_PATH)
+        return {"recreated": False, "seed": _state.seed_text,
+                "world_name": _state.world_name, "world_id": _state.world_id,
+                "configured": True}
+    if not payload.get("confirm"):
+        raise HTTPException(400, "再作成には確認が必要です（既存データは消えます）")
+    _runner.stop()
+    from app.services.init_service import reset_world
+    reset_world(seed)
+    _state.apply_setup(seed, name)
+    _state.running = True
+    _state.last_seen_epoch = time.time()
+    _state.save(STATE_PATH)
+    _runner.start()
+    return {"recreated": True, "seed": _state.seed_text,
+            "world_name": _state.world_name, "world_id": _state.world_id,
+            "configured": True, "running": _runner.is_running,
+            "status": get_status_service()}

@@ -39,12 +39,22 @@ class IdleState:
     total_years_advanced: int = 0
     world_name: str = ""   # 空ならシードから自動生成
     world_id: str = ""     # 空ならシードから導出
+    configured: bool = False  # 世界セットアップ済みか（初回は未設定）
 
     def __post_init__(self):
         if not self.world_id:
             self.world_id = world_id_for(self.seed_text)
         if not self.world_name:
             self.world_name = auto_world_name(self.seed_text)
+
+    def apply_setup(self, seed_text, world_name):
+        """世界セットアップ（再作成時）: シードと世界名を確定する。"""
+        self.seed_text = (seed_text or "").strip() or "myworld"
+        self.world_id = world_id_for(self.seed_text)
+        self.world_name = (world_name or "").strip() or auto_world_name(self.seed_text)
+        self.configured = True
+        self.total_years_advanced = 0
+        return self.world_name
 
     def rename_world(self, name):
         """Rename later; blank resets to the seed-generated name."""
@@ -57,7 +67,10 @@ class IdleState:
         if p.exists():
             data = json.loads(p.read_text(encoding="utf-8"))
             known = {f.name for f in fields(cls)}
-            return cls(**{k: v for k, v in data.items() if k in known})
+            state = cls(**{k: v for k, v in data.items() if k in known})
+            if "configured" not in data:
+                state.configured = True  # 既存プレイヤーは設定済み扱い
+            return state
         return cls(last_seen_epoch=time.time())
 
     def save(self, path):
