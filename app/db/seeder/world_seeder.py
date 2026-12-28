@@ -1,4 +1,5 @@
 from app.db.models import Country, Owner, Trainer, Horse, Pedigree
+from app.game_calendar import START_YEAR
 
 class WorldSeeder:
 
@@ -63,7 +64,7 @@ class WorldSeeder:
                 # 血統はこの世代から始まり、引退→繁殖で次世代が生まれる。
                 horse = Horse(
                     name=h["name"],
-                    birth_year=h.get("birth_year", 1 - h.get("age", 3)),
+                    birth_year=h.get("birth_year", START_YEAR - h.get("age", 3)),
                     sex=h["sex"],
                     color=h.get("color", "bay"),
 
