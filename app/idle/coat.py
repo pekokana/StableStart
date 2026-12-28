@@ -52,13 +52,35 @@ class CoatGenotype:
         return COATS[self.phenotype][0]
 
 def coat_svg(genotype: CoatGenotype, size=64, blaze=False) -> str:
+    """全身が収まる馬アイコン（顔・耳・目・鼻先まで描く）。
+
+    全座標は viewBox 0 0 64 64 の内側（x: 4〜61, y: 4〜61）に
+    余白を持って収める。旧版は首で終わり顔が無かった。
+    """
     _, body, mane = COATS[genotype.phenotype]
-    blaze_path = '<path d="M46 14 L50 30 L44 30 Z" fill="#f5f0e6"/>' if blaze else ""
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" '
-            f'viewBox="0 0 64 64"><ellipse cx="32" cy="38" rx="20" ry="11" fill="{body}"/>'
-            f'<path d="M44 32 L54 14 L58 16 L50 34 Z" fill="{body}"/>'
-            f'<path d="M46 30 L54 12 L57 13 L50 32 Z" fill="{mane}"/>'
-            f'<path d="M14 34 Q6 40 8 52 L12 52 Q12 42 17 38 Z" fill="{mane}"/>'
-            f'<rect x="20" y="46" width="4" height="14" fill="{body}"/>'
-            f'<rect x="40" y="46" width="4" height="14" fill="{body}"/>'
-            f'{blaze_path}</svg>')
+    blaze_path = ('<path class="blaze" d="M52 12 L58 20 L55 24 L50 17 Z" '
+                  'fill="#f5f0e6"/>') if blaze else ""
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" '
+        f'height="{size}" viewBox="0 0 64 64" role="img" '
+        f'aria-label="{genotype.label}">'
+        # 尾
+        f'<path d="M13 30 Q5 36 7 50 L11 50 Q11 40 16 35 Z" fill="{mane}"/>'
+        # 脚（前後）
+        f'<rect x="17" y="44" width="4" height="16" rx="2" fill="{body}"/>'
+        f'<rect x="38" y="44" width="4" height="16" rx="2" fill="{body}"/>'
+        # 胴
+        f'<ellipse cx="29" cy="38" rx="18" ry="10" fill="{body}"/>'
+        # 首
+        f'<path d="M40 34 L49 15 L55 18 L47 36 Z" fill="{body}"/>'
+        # たてがみ（首の後ろ側）
+        f'<path d="M41 33 L49 14 L52 16 L45 34 Z" fill="{mane}"/>'
+        # 頭・顔（額から鼻先まで）
+        f'<path class="face" d="M49 15 L54 11 L61 19 L59 24 L53 23 '
+        f'L49 20 Z" fill="{body}"/>'
+        # 耳
+        f'<path class="ear" d="M51 12 L52 5 L55 10 Z" fill="{body}"/>'
+        # 目と鼻孔
+        f'<circle class="eye" cx="54" cy="16" r="1.3" fill="#14100d"/>'
+        f'<circle class="nostril" cx="59" cy="21" r="1" fill="#14100d"/>'
+        f'{blaze_path}</svg>')
