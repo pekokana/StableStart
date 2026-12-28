@@ -46,6 +46,7 @@ section.page{display:none} section.page.current{display:block}
   <button data-page="observe" onclick="showPage('observe')">観賞</button>
   <button data-page="setup" onclick="showPage('setup')">世界セットアップ</button>
   <button data-page="rankings" onclick="showPage('rankings')">一覧・ランキング</button>
+  <button data-page="races" onclick="showPage('races');loadRaces()">レース・勝ち馬</button>
   <button data-page="pedigree" onclick="showPage('pedigree')">血統・馬詳細</button>
   <button data-page="exchange" onclick="showPage('exchange')">交換コード・配合評価</button>
 </nav>
@@ -143,6 +144,15 @@ refresh(); loadWorld(); setInterval(refreshStatus,1000); setInterval(refreshFeed
   年（種牡馬/現役のみ、空欄=通算）: <input id="year" type="number" style="width:6em">
   <button onclick="loadTab(currentTab)">表示</button>
   <div id="table"></div>
+</div>
+</section>
+<section class="page" data-page="races">
+<div class="card"><h2>レース一覧</h2>
+  <div id="raceList">読み込み中…</div>
+</div>
+<div class="card"><h2>年ごとの勝ち馬</h2>
+  年: <select id="winnerYear" onchange="loadWinners()"></select>
+  <div id="winnerList">読み込み中…</div>
 </div>
 </section>
 <section class="page" data-page="pedigree">
@@ -321,6 +331,28 @@ async function importCode(){
   document.getElementById('exMsg').textContent = res.ok
     ? `${r.name} を取り込みました（出身世界: ${r.origin_world_name}）` : ('取り込み失敗: '+(r.detail||''));
   loadTab(currentTab);
+}
+async function loadRaces(){
+  const races = await (await fetch('/observe/data/races')).json();
+  document.getElementById('raceList').innerHTML =
+    '<table><tr><th>開催</th><th>レース名</th><th>グレード</th><th>距離</th><th>優勝賞金</th><th>国</th></tr>'+
+    races.map(r=>`<tr><td>${r.month}月${r.week}週</td><td>${esc(r.name)}</td><td>${esc(r.grade||'')}</td>`+
+      `<td>${r.distance||'?'}m</td><td>${Math.round(r.prize||0).toLocaleString()}</td><td>${esc(r.country||'')}</td></tr>`).join('')+
+    '</table>';
+  await loadWinners();
+}
+async function loadWinners(){
+  const sel = document.getElementById('winnerYear');
+  const y = sel.value;
+  const d = await (await fetch('/observe/data/races/winners'+(y?'?year='+y:''))).json();
+  sel.innerHTML = d.years.map(yy=>`<option value="${yy}"${yy===d.year?' selected':''}>${yy}年</option>`).join('')
+    || `<option value="${d.year}">${d.year}年</option>`;
+  document.getElementById('winnerList').innerHTML = d.winners.length ?
+    '<table><tr><th>開催</th><th>レース名</th><th>グレード</th><th>勝ち馬</th><th>賞金</th></tr>'+
+    d.winners.map(w=>`<tr><td>${w.month}月${w.week}週</td><td>${esc(w.race_name||'')}</td><td>${esc(w.grade||'')}</td>`+
+      `<td><a onclick="showHorse(${w.horse_id})">${esc(w.horse_name||'')}</a></td>`+
+      `<td>${Math.round(w.prize||0).toLocaleString()}</td></tr>`).join('')+'</table>'
+    : `<p>${d.year}年の勝ち馬記録はまだありません。</p>`;
 }
 loadTab('horses');
 showPage('observe');
