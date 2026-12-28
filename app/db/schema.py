@@ -186,6 +186,12 @@ class Horse(Base):
     front_affinity = Column(Float)   # 前で競馬が得意
     back_affinity = Column(Float)    # 後方競馬が得意
 
+    # 受胎率特性（種牡馬・繁殖牝馬共通）。既存馬は NULL のまま有効で、
+    # 繁殖シーズン時に生成して埋める。詳細は app/breeding/fertility.py
+    fertility_base = Column(Float)     # ピーク時の基礎受胎率
+    fertility_decline = Column(Float)  # ピーク後の年あたり低下率
+    fertility_kind = Column(String)    # normal/evergreen/high/low/fragile
+
 
 # ==============================
 # 血統（5代）
@@ -427,7 +433,9 @@ class BreederFundHistory(Base):
 
 
 class MatingRecord(Base):
-    """配合の記録。配合評価（インブリード/ニックス/系統活性）を残す。"""
+    """配合の記録。配合評価（インブリード/ニックス/系統活性）と
+    繁殖イベントの結果（受胎可否・受胎率・不受胎返金）を残す。
+    不受胎の年は foal_id が NULL のまま記録される。"""
     __tablename__ = "mating_records"
 
     mating_id = Column(Integer, primary_key=True, autoincrement=True)
@@ -441,3 +449,9 @@ class MatingRecord(Base):
     inbreeding_coefficient = Column(Float)
     nick_score = Column(Float)
     lineage_activity = Column(Float)
+    # 繁殖（種付け）イベントの結果
+    conceived = Column(Integer)              # 1=受胎 / 0=不受胎
+    conception_probability = Column(Float)   # 種付け時点の推定受胎率
+    sire_fertility = Column(Float)           # 種牡馬側の推定受胎率
+    dam_fertility = Column(Float)            # 繁殖牝馬側の推定受胎率
+    fee_refunded = Column(Float)             # 不受胎返金の額
