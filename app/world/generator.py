@@ -5,6 +5,7 @@ from app.idle.coat import CoatGenotype
 from app.idle.names import NameDictionary
 from app.idle.people import generate_owner, generate_trainer
 from app.core.training import generate_growth
+from app.game_calendar import START_YEAR
 
 
 def _growth_fields(rng, speed, stamina):
@@ -175,7 +176,7 @@ class WorldGenerator:
                 "color": CoatGenotype.random(rng).phenotype,
                 # 創設世代: 親はいない。血統はここから始まる
                 "age": age,
-                "birth_year": 1 - age,
+                "birth_year": START_YEAR - age,
                 "founding": True,
 
                 "speed": speed,
