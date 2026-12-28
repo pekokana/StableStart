@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>StableStart 観賞</title>
+<style>body{font-family:sans-serif;margin:2em;background:#101820;color:#e8eef2}
+.card{background:#1a2632;border-radius:8px;padding:1em;margin:1em 0}
+button{margin:.2em;padding:.4em 1em} .horse{display:inline-block;margin:.4em;text-align:center}</style>
+</head><body>
+<h1>StableStart — 放置観賞</h1>
+<div class="card">
+  <span id="status">読み込み中…</span><br>
+  <button onclick="post('/idle/start')">▶ 再開</button>
+  <button onclick="post('/idle/pause')">⏸ 一時停止</button>
+  速度:
+  <button onclick="post('/idle/speed/slow')">ゆっくり(10分=1年)</button>
+  <button onclick="post('/idle/speed/normal')">通常(10分=10年)</button>
+  <button onclick="post('/idle/speed/fast')">速い(10分=60年)</button>
+  <button onclick="post('/idle/speed/turbo')">爆速</button>
+</div>
+<div class="card"><h2>世界地図</h2>
+  シード/キーワード: <input id="seed" value="myworld">
+  <button onclick="loadWorld()">このシードで生成</button>
+  <div id="map"></div><div id="people"></div>
+</div>
+<div class="card"><h2>出来事フィード（年表）</h2><ul id="feed"></ul></div>
+<div class="card"><h2>世代統計</h2><pre id="gen"></pre></div>
+<div class="card"><h2>馬たち</h2><div id="horses"></div></div>
+<script>
+async function post(u){await fetch(u,{method:'POST'});refresh();}
+async function refresh(){
+  const s=await (await fetch('/idle/status')).json();
+  document.getElementById('status').textContent=
+    `${s.game.year}年 ${s.game.month}月 ${s.game.week}週 / 速度:${s.preset} / シード:${s.seed}`;
+  const f=await (await fetch('/idle/feed')).json();
+  document.getElementById('feed').innerHTML=f.events.map(e=>`<li>${e.date} ${e.text}</li>`).join('');
+  document.getElementById('gen').textContent=JSON.stringify(f.generation,null,1);
+}
+async function loadWorld(){
+  const seed=document.getElementById('seed').value;
+  const w=await (await fetch('/idle/world?seed='+encodeURIComponent(seed))).json();
+  document.getElementById('map').innerHTML=w.map_svg+
+    `<p>${w.map.kind} / 陸地率 ${w.map.land_ratio} / 地域: ${w.map.regions.map(r=>r.name).join(', ')}</p>`;
+  document.getElementById('horses').innerHTML=w.countries.flatMap(c=>c.horses.slice(0,8))
+    .map(h=>`<span class="horse">${h.coat_svg}<br>${h.name}<br>${h.coat_label}</span>`).join('');
+  document.getElementById('people').innerHTML=w.countries.flatMap(c=>c.owners.slice(0,4))
+    .map(o=>`<span class="horse">${o.silks_svg}<br>${o.name}<br>${o.trait}</span>`).join('');
+}
+refresh(); loadWorld(); setInterval(refresh,5000);
+</script></body></html>
