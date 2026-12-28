@@ -47,6 +47,18 @@ def broodmares(year: int = None):
     return _run(service.broodmare_ranking, year)
 
 
+@router.get("/races")
+def races():
+    """レース一覧（名称・グレード・距離・開催時期・賞金）。"""
+    return _run(service.list_races)
+
+
+@router.get("/races/winners")
+def race_winners(year: int = None):
+    """年ごとの勝ち馬一覧。year未指定なら結果のある最新年。"""
+    return _run(service.race_winners, year)
+
+
 @router.get("/horse/{horse_id}")
 def horse_detail(horse_id: int):
     """馬の詳細（ステータス・戦績・繁殖成績・物語）。"""

@@ -2,6 +2,7 @@ from app.db.connection import SessionLocal
 from app.core.simulation_engine import SimulationEngine
 from app.services.init_service import init_world
 from app.db.models import GameState
+from app.game_calendar import START_YEAR
 
 def init_world_service():
     init_world()
@@ -62,7 +63,7 @@ def get_status_service():
 
     if not state:
         db.close()
-        return {"year": 1, "month": 1, "week": 1}
+        return {"year": START_YEAR, "month": 1, "week": 1}
 
     result = {
         "year": state.year,

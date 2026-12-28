@@ -10,7 +10,8 @@ from collections import defaultdict
 
 from app.db.models import (Breeder, BreederFundHistory, Country, GameState,
                            HistoricalEvent, Horse, MatingRecord, Owner,
-                           Race, RaceResult, Trainer)
+                           Race, RaceCalendar, RaceResult, Trainer)
+from app.game_calendar import START_YEAR
 from app.idle.names import NameDictionary
 from .breeders import (PERSONALITIES, BreederState, apply_annual_costs,
                        apply_prize_share, choose_mating, generate_breeder,
@@ -69,7 +70,7 @@ def _result_stats(db, year=None):
 
 def current_year(db):
     state = db.query(GameState).first()
-    return state.year if state else 1
+    return state.year if state else START_YEAR
 
 
 def ensure_breeders(db, count=12, seed="breeders"):
@@ -93,6 +94,67 @@ def ensure_breeders(db, count=12, seed="breeders"):
         breeders.append(row)
     db.flush()
     return breeders
+
+
+
+# ---------------- races / yearly winners ----------------
+
+_GRADE_ORDER = {"G1": 0, "G2": 1, "G3": 2, "OP": 3, "条件": 4}
+
+
+def list_races(db):
+    """レース一覧（名称・グレード・距離・開催時期・賞金）。
+
+    レース体系は app/data/races.json の初期設定で、開催は毎年
+    同じ月・週に繰り返される。"""
+    calendars = {c.race_id: c for c in db.query(RaceCalendar).all()}
+    countries = {c.country_id: c.name for c in db.query(Country).all()}
+    out = []
+    for r in db.query(Race).all():
+        cal = calendars.get(r.race_id)
+        out.append({
+            "id": r.race_id, "name": r.name, "grade": r.grade,
+            "distance": r.distance, "surface": r.surface,
+            "prize": r.prize, "country": countries.get(r.country_id),
+            "month": cal.month if cal else None,
+            "week": cal.week if cal else None,
+        })
+    out.sort(key=lambda d: (d["month"] or 99, d["week"] or 99,
+                            _GRADE_ORDER.get(d["grade"], 9), d["name"] or ""))
+    return out
+
+
+def race_winners(db, year=None):
+    """年ごとの勝ち馬一覧。
+
+    結果は race_results に年付きで保存されている。year 未指定なら
+    結果のある最新年（なければ現在年）を返す。勝ち馬は馬詳細へ
+    辿れるよう horse_id を含める。"""
+    years = sorted({r.year for r in db.query(RaceResult).all()
+                    if r.year is not None}, reverse=True)
+    selected = year if year is not None else (
+        years[0] if years else current_year(db))
+    races = {r.race_id: r for r in db.query(Race).all()}
+    horses = {h.horse_id: h for h in db.query(Horse).all()}
+    winners = []
+    for r in db.query(RaceResult).filter(
+            RaceResult.year == selected, RaceResult.rank == 1).all():
+        race = races.get(r.race_id)
+        horse = horses.get(r.horse_id)
+        winners.append({
+            "race_id": r.race_id,
+            "race_name": race.name if race else None,
+            "grade": race.grade if race else None,
+            "distance": race.distance if race else None,
+            "year": r.year, "month": r.month, "week": r.week,
+            "horse_id": r.horse_id,
+            "horse_name": horse.name if horse else None,
+            "prize": r.prize, "time": r.time,
+        })
+    winners.sort(key=lambda d: (d["month"] or 99, d["week"] or 99,
+                                _GRADE_ORDER.get(d["grade"], 9),
+                                d["race_name"] or ""))
+    return {"year": selected, "years": years, "winners": winners}
 
 
 # ---------------- fertility traits ----------------

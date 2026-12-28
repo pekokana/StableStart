@@ -28,7 +28,10 @@ class TestFoundingGeneration(unittest.TestCase):
         # 最初から種牡馬・繁殖牝馬はいない。全頭が現役競走馬
         self.assertTrue(all(h.status == "active" for h in horses))
         # 年齢分布は競走馬として自然な2〜6歳
-        ages = [1 - h.birth_year for h in horses]
+        from app.game_calendar import START_YEAR
+        ages = [START_YEAR - h.birth_year for h in horses]
+        # 生年がマイナス・0年にならない（暦年表示）
+        self.assertTrue(all(h.birth_year > 0 for h in horses))
         self.assertTrue(all(2 <= a <= 6 for a in ages))
         self.assertGreater(len(set(ages)), 1)
         # ステータス100（1.0）に張り付く馬はいない
