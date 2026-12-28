@@ -13,14 +13,22 @@ class IdleRunner:
         self._stop = threading.Event()
         self._thread = None
         self.years_advanced = 0
+        self.last_tick_epoch = None
+        self.started_epoch = None
 
     def set_speed(self, preset):
         if preset not in PRESETS:
             raise ValueError(preset)
         self.clock.years_per_minute = PRESETS[preset]
 
+    @property
+    def is_running(self):
+        return bool(self._thread and self._thread.is_alive()
+                    and not self._stop.is_set())
+
     def step(self, elapsed_seconds):
         """Advance due whole years; returns count. Pure/testable."""
+        self.last_tick_epoch = time.time()
         self._carry += self.clock.due_years(elapsed_seconds)
         due = int(self._carry)
         self._carry -= due
@@ -40,6 +48,8 @@ class IdleRunner:
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
+        self.started_epoch = time.time()
+        self.last_tick_epoch = self.started_epoch
         def loop():
             last = time.monotonic()
             while not self._stop.wait(self.tick_seconds):
