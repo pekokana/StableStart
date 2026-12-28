@@ -605,3 +605,51 @@ JSONを編集して世界を再作成すれば、自分のレース体系にで�
 
 APIは `GET /observe/data/races` と
 `GET /observe/data/races/winners?year=1000` です。
+
+## 18. 血統表（ダビスタ／ウイニングポスト風）
+
+血統表示は、左に本馬、その右に父母・祖父母…と世代が進む格子状の
+血統表になりました。父系は上半分（青）、母系は下半分（紫）に
+広がります。表示世代は3〜6代から選べ、既定は5代です。
+最深世代のマスにある「さらに遡る」を押すと、その馬を起点に
+表を作り直すので、何世代でも辿れます。
+
+各マスには馬名のほか、以下を表示します。
+
+- **系統**: 父系を遡った始祖の名前＋「系」（例:「始祖系」）。
+  始祖自身は「創設系統」と表示します
+- 毛色アイコンと毛色名、性別・生年、状態（現役／繁殖など）
+- 出身世界（交換コードで持ち込んだ馬）、創設世代バッジ
+- **インブリードのクロス**: 同じ祖先が複数のマスに出る場合、
+  オレンジ枠＋「クロス 3x4」のような表記で強調します
+- 祖先が分からないマスは「不明」、持ち込み血統データのマスは
+  「持ち込み血統」バッジ付きで表示します
+
+マスの馬名をクリックすると、その馬の詳細画面へ辿れます。
+
+### マスの表示項目を後から増やす方法（開発者向け）
+
+マスの中身はデータ駆動です。新しい表示項目は
+`app/breeding/pedigree_table.py` の `register_cell_field` で
+登録するだけで足せます。
+
+```python
+from app.breeding.pedigree_table import register_cell_field
+
+register_cell_field(
+    "temper", "badge", "気性",
+    lambda ctx: f"気性: {ctx['horse'].temper}" if ctx["horse"] else None)
+```
+
+- `kind` は `title`（馬名）/ `text`（文字）/ `badge`（バッジ）/
+  `icon`（SVG等のアイコン。`{"value": ..., "icon_svg": ...}` を返す）
+- extractor は cell context（`horse`、`name`、`lineage`、`cross`、
+  `founding`、`imported` 等）を受け取り、表示する値か
+  `None`（表示しない）を返します
+- 観賞画面は API が返す `items` を kind ごとに描画するので、
+  既存 kind の項目追加では画面側の変更は不要です。新しい kind を
+  作る場合のみ `observe.html` の `pedItemHtml` に描画を足します
+
+APIは従来どおり `GET /observe/data/horse/{id}/pedigree?depth=5` で、
+レスポンスの `table` に格子データ（`cells`、`columns`、
+`field_defs`）が入ります。

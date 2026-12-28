@@ -18,6 +18,7 @@ from .breeders import (PERSONALITIES, BreederState, apply_annual_costs,
                        settle_year, stud_fee)
 from .pedigree import (ancestor_tree, descendants, index_horses,
                        sire_line_root)
+from .pedigree_table import build_pedigree_table
 from .fertility import (FertilityTrait, attempt_conception,
                         conception_probability, fertility_at_age,
                         generate_fertility)
@@ -428,7 +429,7 @@ _COAT_LABELS_JA = {"鹿毛": "bay", "青毛": "black", "栗毛": "chestnut",
                    "黒鹿毛": "bay"}
 
 
-def _coat_view(color):
+def _coat_view(color, size=96):
     """DBの color（phenotype名 or 日本語）から毛色ラベルとSVGを作る。"""
     from app.idle.coat import COATS, CoatGenotype, coat_svg
     key = color if color in COATS else _COAT_LABELS_JA.get(color)
@@ -436,7 +437,7 @@ def _coat_view(color):
         return {"color": color, "coat_label": color, "coat_svg": None}
     genotype = CoatGenotype(**_COAT_GENOTYPES.get(key, {}))
     return {"color": key, "coat_label": COATS[key][0],
-            "coat_svg": coat_svg(genotype, size=96)}
+            "coat_svg": coat_svg(genotype, size=size)}
 
 
 def _career(rows):
@@ -564,9 +565,17 @@ def pedigree_view(db, horse_id, depth=5):
         tree["origin_world_id"] = getattr(horse, "origin_world_id", None)
         # 外部世界から持ち込んだ馬: 祖先が自世界にいない分は
         # 持ち込み血統データとしてそのまま表示する
+        imported = None
         if getattr(horse, "imported_pedigree", None):
             import json as _json
-            tree["imported_pedigree"] = _json.loads(horse.imported_pedigree)
+            imported = _json.loads(horse.imported_pedigree)
+            tree["imported_pedigree"] = imported
+        # ダビスタ／ウイニングポスト風の血統表（格子状）。
+        # depthは表の世代数として使い、最大6世代。さらに遡るときは
+        # 最深世代のマスの馬を起点に表を作り直す。
+        tree["table"] = build_pedigree_table(
+            by_id, horse_id, generations=depth, imported=imported,
+            coat_view=lambda color: _coat_view(color, size=40))
     return tree
 
 
