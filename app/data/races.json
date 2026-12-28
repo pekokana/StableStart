@@ -1,0 +1,134 @@
+{
+  "_comment": "レース体系の初期設定。name の {place} は国ごとの地名語に置き換わる。grade: G1/G2/G3/OP/条件、month/week: 毎年の開催時期、prize: 優勝賞金。",
+  "places": {
+    "A": [
+      "疾風",
+      "蒼空",
+      "閃光"
+    ],
+    "B": [
+      "大地",
+      "山脈",
+      "大河"
+    ],
+    "C": [
+      "星空",
+      "月影",
+      "桜花"
+    ]
+  },
+  "races": [
+    {
+      "name": "{place}新春ステークス",
+      "grade": "G3",
+      "distance": 1600,
+      "month": 1,
+      "week": 3,
+      "prize": 30000
+    },
+    {
+      "name": "{place}条件戦・冬",
+      "grade": "条件",
+      "distance": 1800,
+      "month": 2,
+      "week": 2,
+      "prize": 8000
+    },
+    {
+      "name": "{place}スプリントカップ",
+      "grade": "G2",
+      "distance": 1200,
+      "month": 3,
+      "week": 3,
+      "prize": 50000
+    },
+    {
+      "name": "{place}オープン・春",
+      "grade": "OP",
+      "distance": 2000,
+      "month": 4,
+      "week": 2,
+      "prize": 15000
+    },
+    {
+      "name": "{place}クラシック",
+      "grade": "G1",
+      "distance": 2400,
+      "month": 5,
+      "week": 4,
+      "prize": 100000
+    },
+    {
+      "name": "{place}マイルトロフィー",
+      "grade": "G3",
+      "distance": 1600,
+      "month": 6,
+      "week": 2,
+      "prize": 30000
+    },
+    {
+      "name": "{place}条件戦・夏",
+      "grade": "条件",
+      "distance": 2200,
+      "month": 7,
+      "week": 2,
+      "prize": 8000
+    },
+    {
+      "name": "{place}サマーステークス",
+      "grade": "G2",
+      "distance": 1800,
+      "month": 8,
+      "week": 3,
+      "prize": 50000
+    },
+    {
+      "name": "{place}オープン・秋",
+      "grade": "OP",
+      "distance": 1600,
+      "month": 9,
+      "week": 2,
+      "prize": 15000
+    },
+    {
+      "name": "{place}チャンピオンシップ",
+      "grade": "G1",
+      "distance": 2000,
+      "month": 10,
+      "week": 4,
+      "prize": 100000
+    },
+    {
+      "name": "{place}ステイヤーズカップ",
+      "grade": "G2",
+      "distance": 3200,
+      "month": 11,
+      "week": 3,
+      "prize": 50000
+    },
+    {
+      "name": "{place}グランプリ",
+      "grade": "G1",
+      "distance": 2500,
+      "month": 12,
+      "week": 4,
+      "prize": 120000
+    },
+    {
+      "name": "{place}ジュニアステークス",
+      "grade": "G3",
+      "distance": 1400,
+      "month": 11,
+      "week": 2,
+      "prize": 30000
+    },
+    {
+      "name": "{place}条件戦・秋",
+      "grade": "条件",
+      "distance": 1400,
+      "month": 10,
+      "week": 2,
+      "prize": 8000
+    }
+  ]
+}
