@@ -1,6 +1,16 @@
 import random
 import hashlib
 
+from app.idle.coat import CoatGenotype
+from app.idle.names import NameDictionary
+from app.idle.people import generate_owner, generate_trainer
+
+
+def _stable_seed(base, part):
+    """hash() はプロセスごとに変わるため、決定的なシード導出にする。"""
+    h = hashlib.sha256(f"{base}:{part}".encode()).hexdigest()
+    return int(h[:16], 16)
+
 
 # ==========================
 # Seed生成
@@ -71,14 +81,20 @@ class WorldGenerator:
     # ==========================
     def generate_owners(self, country_name):
 
-        rng = random.Random(self.seeds["owner"] + hash(country_name))
+        rng = random.Random(_stable_seed(self.seeds["owner"], country_name))
 
+        names = NameDictionary.load()
         owners = []
-
+        seen = set()
         for i in range(8):
+            person = generate_owner(rng, names.prefixes)
+            while person.name in seen:
+                person = generate_owner(rng, names.prefixes)
+            seen.add(person.name)
             owners.append({
-                "name": f"{country_name}_Owner_{i}",
-                "ideology": rng.choice(["trend", "anti", "spin"]),
+                "name": person.name,
+                "prefix": person.prefix,
+                "ideology": person.trait,
                 "money": rng.randint(500_000, 1_500_000)
             })
 
@@ -89,15 +105,20 @@ class WorldGenerator:
     # ==========================
     def generate_trainers(self, country_name):
 
-        rng = random.Random(self.seeds["trainer"] + hash(country_name))
+        rng = random.Random(_stable_seed(self.seeds["trainer"], country_name))
 
         trainers = []
-
+        seen = set()
         for i in range(5):
+            person = generate_trainer(rng)
+            while person.name in seen:
+                person = generate_trainer(rng)
+            seen.add(person.name)
+            skill, personality = person.trait.split("/")
             trainers.append({
-                "name": f"{country_name}_Trainer_{i}",
-                "skill": rng.choice(["bad", "normal", "god"]),
-                "personality": rng.choice(["A", "B", "C", "D"])
+                "name": person.name,
+                "skill": skill,
+                "personality": personality
             })
 
         return trainers
@@ -107,9 +128,11 @@ class WorldGenerator:
     # ==========================
     def generate_horses(self, country):
 
-        rng = random.Random(self.seeds["horse"] + hash(country["name"]))
+        rng = random.Random(_stable_seed(self.seeds["horse"], country["name"]))
 
+        names = NameDictionary.load()
         horses = []
+        seen_names = set()
 
         for i in range(24):
 
@@ -128,8 +151,13 @@ class WorldGenerator:
             # --------------------------
             # 追加パラメータ（Simulation用）
             # --------------------------
+            name = names.generate(rng, owner_prefix=owner.get("prefix"))
+            while name in seen_names:
+                name = names.generate(rng, owner_prefix=owner.get("prefix"))
+            seen_names.add(name)
             horse = {
-                "name": f"{country['name']}_Horse_{i}",
+                "name": name,
+                "color": CoatGenotype.random(rng).phenotype,
 
                 "speed": max(0, min(1, speed)),
                 "stamina": max(0, min(1, stamina)),

@@ -102,3 +102,6 @@ __pypackages__/
 
 *.csv
 *.txt
+
+# PyInstaller spec is a build config we keep
+!StableStart.spec

@@ -41,6 +41,8 @@ class SimulationEngine:
     # 年間処理
     # ==========================
     def run_year(self):
+        # 年の大きな流れ: 週次（調教→出走登録→レース→イベント）×48週
+        # → 年末処理（世代統計→繁殖シーズン: 種付け/受胎判定/出産）
         for m in range(1, 13):
             for w in range(1, 5):
                 self.month = m
@@ -231,6 +233,14 @@ class SimulationEngine:
 
             self.db.add(result)
 
+            # 生産者賞: 生産馬が勝つと生産者に賞金の一部が入る
+            if i == 0:
+                try:
+                    from app.breeding.service import pay_breeder_prize_share
+                    pay_breeder_prize_share(self.db, horse, result.prize)
+                except Exception:
+                    pass
+
             # 更新
             horse.last_race_year = self.year
             horse.last_race_month = self.month
@@ -359,6 +369,25 @@ class SimulationEngine:
         )
 
         self.db.add(stat)
+
+        # 繁殖シーズン（種付け→受胎判定→出産）。年の大きな流れの
+        # 明示イベントとして年末処理から1回だけ呼ぶ（旧・年末配合
+        # フェーズの置き換えで、二重には走らない）
+        self.breeding_phase()
+
+    # ==========================
+    # 繁殖シーズン（種付け→受胎判定→出産）
+    # ==========================
+    def breeding_phase(self):
+        """生産者が配合を決めて種付けし、種牡馬・繁殖牝馬両方の
+        受胎率で受胎判定を行い、受胎すれば翌春に出産する。
+        不受胎は種付け料半額返金。破産・新規参入の精算も含む。"""
+        try:
+            from app.breeding.service import annual_breeding
+            return annual_breeding(self.db, self.year)
+        except Exception as e:
+            print(f"breeding_phase skipped: {e}")
+            return []
 
     # ==========================
     # 出走条件
@@ -592,7 +621,7 @@ class SimulationEngine:
     # --------------------------
     # 総合評価
     # --------------------------
-    def evaluate_race(horse, race):
+    def evaluate_race(self, horse, race):
 
         owner = horse.owner
         trainer = horse.trainer
@@ -623,7 +652,7 @@ class SimulationEngine:
 
         # 目標レース補正
         target_bonus = 0
-        if horse.target_race_id == race.race_id:
+        if getattr(horse, 'target_race_id', None) == race.race_id:
             target_bonus = 0.5
         # 気性（軽く影響）
         mental_penalty = (1 - horse.mental) * 0.2

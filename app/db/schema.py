@@ -148,6 +148,8 @@ class Horse(Base):
 
     owner_id = Column(Integer, ForeignKey("owners.owner_id"))
     trainer_id = Column(Integer, ForeignKey("trainers.trainer_id"))
+    # 生産者（配合を決めた牧場）。既存馬は NULL のまま有効
+    breeder_id = Column(Integer, ForeignKey("breeders.breeder_id"))
 
     status = Column(String)
 
@@ -183,6 +185,19 @@ class Horse(Base):
     # 脚質適性（0〜1）
     front_affinity = Column(Float)   # 前で競馬が得意
     back_affinity = Column(Float)    # 後方競馬が得意
+
+    # 受胎率特性（種牡馬・繁殖牝馬共通）。既存馬は NULL のまま有効で、
+    # 繁殖シーズン時に生成して埋める。詳細は app/breeding/fertility.py
+    fertility_base = Column(Float)     # ピーク時の基礎受胎率
+    fertility_decline = Column(Float)  # ピーク後の年あたり低下率
+    fertility_kind = Column(String)    # normal/evergreen/high/low/fragile
+
+    # 交換コードで外部世界から持ち込まれた馬の出身情報。
+    # 自世界生まれは NULL。external_uid は二重取り込み防止の個体識別子。
+    origin_world_name = Column(String)
+    origin_world_id = Column(String)
+    external_uid = Column(String, unique=True, index=True)
+    imported_pedigree = Column(Text)  # JSON: 持ち込み血統ツリー
 
 
 # ==============================
@@ -388,3 +403,62 @@ class Snapshot(Base):
     week = Column(Integer)
 
     data = Column(Text)  # JSON保存
+
+# ==============================
+# 生産者（配合を担う牧場）
+# ==============================
+class Breeder(Base):
+    __tablename__ = "breeders"
+
+    breeder_id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String, index=True)
+    # stable 安定志向 / theory 理論派 / intuition 直観派 / gambler 勝負師
+    personality = Column(String)
+    money = Column(Float, default=500000)
+    status = Column(String, default="active")  # active / bankrupt
+    foals_bred = Column(Integer, default=0)
+    wins = Column(Integer, default=0)
+    prize_income = Column(Float, default=0.0)   # 生産者賞の累計
+    expenses = Column(Float, default=0.0)       # 種付け料・維持費の累計
+    country_id = Column(Integer, ForeignKey("countries.country_id"))
+    founded_year = Column(Integer)
+    bankrupt_year = Column(Integer)
+
+    horses = relationship("Horse", backref="breeder")
+
+
+class BreederFundHistory(Base):
+    """生産者の資金推移（年次）。破産ドラマを後から眺めるための記録。"""
+    __tablename__ = "breeder_fund_history"
+
+    history_id = Column(Integer, primary_key=True, autoincrement=True)
+    breeder_id = Column(Integer, ForeignKey("breeders.breeder_id"), index=True)
+    year = Column(Integer, index=True)
+    money = Column(Float)
+    prize_income = Column(Float, default=0.0)
+    expenses = Column(Float, default=0.0)
+
+
+class MatingRecord(Base):
+    """配合の記録。配合評価（インブリード/ニックス/系統活性）と
+    繁殖イベントの結果（受胎可否・受胎率・不受胎返金）を残す。
+    不受胎の年は foal_id が NULL のまま記録される。"""
+    __tablename__ = "mating_records"
+
+    mating_id = Column(Integer, primary_key=True, autoincrement=True)
+    year = Column(Integer, index=True)
+    breeder_id = Column(Integer, ForeignKey("breeders.breeder_id"))
+    sire_id = Column(Integer, ForeignKey("horses.horse_id"))
+    dam_id = Column(Integer, ForeignKey("horses.horse_id"))
+    foal_id = Column(Integer, ForeignKey("horses.horse_id"))
+    stud_fee = Column(Float)
+    score = Column(Float)
+    inbreeding_coefficient = Column(Float)
+    nick_score = Column(Float)
+    lineage_activity = Column(Float)
+    # 繁殖（種付け）イベントの結果
+    conceived = Column(Integer)              # 1=受胎 / 0=不受胎
+    conception_probability = Column(Float)   # 種付け時点の推定受胎率
+    sire_fertility = Column(Float)           # 種牡馬側の推定受胎率
+    dam_fertility = Column(Float)            # 繁殖牝馬側の推定受胎率
+    fee_refunded = Column(Float)             # 不受胎返金の額
