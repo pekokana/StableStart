@@ -33,6 +33,7 @@ class TestBirthYearAndRaces(unittest.TestCase):
         from app.core.simulation_engine import SimulationEngine
         db = make_db()
         eng = SimulationEngine(db)
+        self.assertEqual(START_YEAR, 1000)
         self.assertEqual(eng.year, START_YEAR)
         db.close()
 
