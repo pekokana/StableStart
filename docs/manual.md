@@ -388,8 +388,11 @@ Windows 上で、リポジトリ直下から:
 
 ### 開発者向け（リリース）
 
-GitHub Actions ワークフロー `.github/workflows/release-windows.yml`
-を用意してあります。
+GitHub Actions ワークフローは `docs/release-windows.yml.template`
+として用意してあります。**初回だけ**、このファイルを
+`.github/workflows/release-windows.yml` へコピーして commit/push
+してください（ワークフローファイルの追加には GitHub トークンの
+Workflows 権限が必要なため、自動では配置できていません）。
 
 - バージョンタグ（例: `v0.2.0`）を push すると、Windows ランナーで
   EXE をビルドし、`StableStart-windows.zip` を添付した GitHub
