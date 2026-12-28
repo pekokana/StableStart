@@ -80,6 +80,7 @@ def choose_mating(breeder: BreederState, candidates, rng: random.Random):
                 - p["inbreed_aversion"] * ev["inbreeding_risk"]
                 + p.get("fertility_w", 0.0)
                 * c.get("conception_probability", 0.7)
+                + c.get("cross_border_bonus", 0.0)
                 - p["fee_w"] * c["stud_fee"] / 1_000_000
                 + rng.gauss(0, p["noise"]))
     return max(affordable, key=score)

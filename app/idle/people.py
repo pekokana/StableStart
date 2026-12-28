@@ -23,10 +23,16 @@ class Person:
 def _silk(rng):
     return rng.choice(SILK_COLORS), rng.choice(SILK_PATTERNS)
 
+# 調教師の技量分布。god は「神調教師」として稀であるべきで、
+# 等確率（約33%）では多すぎたため重み付けする。
+TRAINER_SKILL_WEIGHTS = {"bad": 0.20, "normal": 0.72, "god": 0.08}
+
 def generate_trainer(rng):
     c, p = _silk(rng)
+    skill = rng.choices(list(TRAINER_SKILL_WEIGHTS),
+                        weights=list(TRAINER_SKILL_WEIGHTS.values()))[0]
     return Person(f"{rng.choice(SURNAMES)}{rng.choice(GIVEN)}", "trainer",
-                  f"{rng.choice(['bad','normal','god'])}/{rng.choice('ABCD')}", c, p)
+                  f"{skill}/{rng.choice('ABCD')}", c, p)
 
 def generate_owner(rng, prefixes):
     c, p = _silk(rng)

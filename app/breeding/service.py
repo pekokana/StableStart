@@ -9,8 +9,10 @@ import random
 from collections import defaultdict
 
 from app.db.models import (Breeder, BreederFundHistory, Country, GameState,
+                           GenerationStat,
                            HistoricalEvent, Horse, MatingRecord, Owner,
-                           Race, RaceCalendar, RaceResult, Trainer)
+                           HallOfFameEntry, Race, RaceCalendar,
+                           RaceResult, Trainer)
 from app.game_calendar import START_YEAR
 from app.idle.names import NameDictionary
 from .breeders import (PERSONALITIES, BreederState, apply_annual_costs,
@@ -29,6 +31,35 @@ from .theory import evaluate_mating, lineage_activity, nick_table
 NON_CONCEPTION_REFUND_RATE = 0.5
 
 
+COUNTRY_TRAIT_LABELS = {"A": "スピード寄り", "B": "スタミナ寄り",
+                        "C": "バランス型"}
+
+
+def country_of_horse(h):
+    """馬の所属国。馬自体に国カラムはなく、馬主→調教師→生産者の
+    所属国で決まる。セリで馬主が変われば所属国も変わる。"""
+    for person in (getattr(h, "owner", None), getattr(h, "trainer", None),
+                   getattr(h, "breeder", None)):
+        country = getattr(person, "country", None) if person else None
+        if country is not None:
+            return country
+        if person is not None and getattr(person, "country_id", None):
+            return type("C", (), {"country_id": person.country_id,
+                                  "name": None})()
+    return None
+
+
+def _country_fields(country):
+    if country is None:
+        return {"country_id": None, "country": None, "country_label": None}
+    name = getattr(country, "name", None)
+    trait = COUNTRY_TRAIT_LABELS.get(name)
+    return {"country_id": getattr(country, "country_id", None),
+            "country": name,
+            "country_label": f"{name}国（{trait}）" if name and trait
+            else (f"{name}国" if name else None)}
+
+
 def _horse_dict(h, stats=None):
     d = {"id": h.horse_id, "name": h.name, "sex": h.sex,
          "birth_year": h.birth_year, "status": h.status, "color": h.color,
@@ -40,6 +71,7 @@ def _horse_dict(h, stats=None):
          "owner": h.owner.name if h.owner else None,
          "trainer": h.trainer.name if h.trainer else None,
          "breeder": h.breeder.name if getattr(h, "breeder", None) else None,
+         **_country_fields(country_of_horse(h)),
          "origin_world_name": getattr(h, "origin_world_name", None),
          "origin_world_id": getattr(h, "origin_world_id", None),
          # 創設世代: 父母がおらず、血統はこの馬から始まる
@@ -137,6 +169,18 @@ def race_winners(db, year=None):
         years[0] if years else current_year(db))
     races = {r.race_id: r for r in db.query(Race).all()}
     horses = {h.horse_id: h for h in db.query(Horse).all()}
+    countries = {c.country_id: c for c in db.query(Country).all()}
+    podium = {}
+    for r in db.query(RaceResult).filter(
+            RaceResult.year == selected, RaceResult.rank <= 3).all():
+        horse = horses.get(r.horse_id)
+        podium.setdefault(r.race_id, []).append({
+            "rank": r.rank, "horse_id": r.horse_id,
+            "horse_name": horse.name if horse else None,
+            **(_country_fields(country_of_horse(horse)) if horse else {}),
+            "prize": r.prize, "time": r.time})
+    for rows in podium.values():
+        rows.sort(key=lambda d: d["rank"])
     winners = []
     for r in db.query(RaceResult).filter(
             RaceResult.year == selected, RaceResult.rank == 1).all():
@@ -147,10 +191,13 @@ def race_winners(db, year=None):
             "race_name": race.name if race else None,
             "grade": race.grade if race else None,
             "distance": race.distance if race else None,
+            **(_country_fields(countries.get(race.country_id))
+               if race else {}),
             "year": r.year, "month": r.month, "week": r.week,
             "horse_id": r.horse_id,
             "horse_name": horse.name if horse else None,
             "prize": r.prize, "time": r.time,
+            "podium": podium.get(r.race_id, []),
         })
     winners.sort(key=lambda d: (d["month"] or 99, d["week"] or 99,
                                 _GRADE_ORDER.get(d["grade"], 9),
@@ -213,7 +260,7 @@ def _fertility_fields(db, horse, year, fstats):
 
 # ---------------- observation lists ----------------
 
-def list_horses(db, q="", sex=None, status=None, limit=500):
+def list_horses(db, q="", sex=None, status=None, limit=500, country_id=None):
     stats = _result_stats(db)
     horses = db.query(Horse).all()
     out = []
@@ -224,6 +271,8 @@ def list_horses(db, q="", sex=None, status=None, limit=500):
             continue
         if status and h.status != status:
             continue
+        if country_id and _country_fields(country_of_horse(h))["country_id"] != country_id:
+            continue
         out.append(_horse_dict(h, stats.get(h.horse_id,
                                             {"starts": 0, "wins": 0,
                                              "prize": 0.0, "graded_wins": 0})))
@@ -231,12 +280,14 @@ def list_horses(db, q="", sex=None, status=None, limit=500):
     return out[:limit]
 
 
-def active_horse_ranking(db, year=None, limit=50):
+def active_horse_ranking(db, year=None, limit=50, country_id=None):
     """現役競走馬の成績ランキング（勝ち数・獲得賞金）。"""
     stats = _result_stats(db, year)
     rows = []
     for h in db.query(Horse).all():
         if h.status != "active":
+            continue
+        if country_id and _country_fields(country_of_horse(h))["country_id"] != country_id:
             continue
         s = stats.get(h.horse_id)
         if not s or s["starts"] == 0:
@@ -246,7 +297,7 @@ def active_horse_ranking(db, year=None, limit=50):
     return rows[:limit]
 
 
-def list_trainers(db, q=""):
+def list_trainers(db, q="", country_id=None):
     stats = _result_stats(db)
     agg = defaultdict(lambda: {"horses": 0, "starts": 0, "wins": 0, "prize": 0.0})
     for h in db.query(Horse).all():
@@ -262,7 +313,10 @@ def list_trainers(db, q=""):
     for t in db.query(Trainer).all():
         if q and q not in (t.name or ""):
             continue
+        if country_id and t.country_id != country_id:
+            continue
         out.append({"id": t.trainer_id, "name": t.name, "skill": t.skill,
+                    **_country_fields(t.country),
                     "personality": t.personality, "reputation": t.reputation,
                     "age": t.age, **agg.get(t.trainer_id,
                                             {"horses": 0, "starts": 0,
@@ -271,7 +325,7 @@ def list_trainers(db, q=""):
     return out
 
 
-def list_owners(db, q=""):
+def list_owners(db, q="", country_id=None):
     stats = _result_stats(db)
     agg = defaultdict(lambda: {"horses": 0, "wins": 0, "prize": 0.0})
     for h in db.query(Horse).all():
@@ -286,14 +340,17 @@ def list_owners(db, q=""):
     for o in db.query(Owner).all():
         if q and q not in (o.name or ""):
             continue
+        if country_id and o.country_id != country_id:
+            continue
         out.append({"id": o.owner_id, "name": o.name, "ideology": o.ideology,
+                    **_country_fields(o.country),
                     "money": o.money,
                     **agg.get(o.owner_id, {"horses": 0, "wins": 0, "prize": 0.0})})
     out.sort(key=lambda d: (-d["prize"], -d["wins"]))
     return out
 
 
-def _parent_ranking(db, parent_attr, year=None, limit=50):
+def _parent_ranking(db, parent_attr, year=None, limit=50, country_id=None, include_dead=False):
     """種牡馬/繁殖牝馬ランキング: 産駒数・勝ち上がり率・産駒賞金。
     year 指定時はその年の産駒成績（種牡馬のその年の成績）。"""
     stats = _result_stats(db, year)
@@ -333,8 +390,15 @@ def _parent_ranking(db, parent_attr, year=None, limit=50):
     out = []
     for pid, a in agg.items():
         p = by_id[pid]
+        # 基本表示は生存馬のみ。死亡馬は殿堂・歴史として
+        # include_dead=True のときだけ載せる。
+        if p.status == "dead" and not include_dead:
+            continue
+        if country_id and _country_fields(country_of_horse(p))["country_id"] != country_id:
+            continue
         out.append({"id": pid, "name": p.name, "birth_year": p.birth_year,
                     "status": p.status,
+                    **_country_fields(country_of_horse(p)),
                     "father": p.father.name if p.father else None,
                     **a,
                     "winner_rate": round(a["winners"] / a["foals"], 4)
@@ -344,12 +408,12 @@ def _parent_ranking(db, parent_attr, year=None, limit=50):
     return out[:limit]
 
 
-def sire_ranking(db, year=None, limit=50):
-    return _parent_ranking(db, "father_id", year, limit)
+def sire_ranking(db, year=None, limit=50, country_id=None, include_dead=False):
+    return _parent_ranking(db, "father_id", year, limit, country_id, include_dead)
 
 
-def broodmare_ranking(db, year=None, limit=50):
-    return _parent_ranking(db, "mother_id", year, limit)
+def broodmare_ranking(db, year=None, limit=50, country_id=None, include_dead=False):
+    return _parent_ranking(db, "mother_id", year, limit, country_id, include_dead)
 
 
 def foals_of(db, horse_id, limit=200):
@@ -385,21 +449,27 @@ def lineage_overview(db):
         founder = by_id.get(root)
         out.append({"root_id": root,
                     "name": founder.name if founder else str(root),
+                    **(_country_fields(country_of_horse(founder))
+                       if founder else {}),
                     **a, **activity.get(root, {"activity": 0.0, "wins": 0,
                                                 "foals": 0})})
     out.sort(key=lambda d: (-d["activity"], -d["prize"]))
     return out
 
 
-def breeder_ranking(db):
+def breeder_ranking(db, country_id=None):
     ensure_breeders(db)
     out = []
+    countries = {c.country_id: c for c in db.query(Country).all()}
     for b in db.query(Breeder).all():
+        if country_id and b.country_id != country_id:
+            continue
         history = [{"year": r.year, "money": r.money}
                    for r in db.query(BreederFundHistory)
                    .filter(BreederFundHistory.breeder_id == b.breeder_id)
                    .order_by(BreederFundHistory.year).all()]
         out.append({"id": b.breeder_id, "name": b.name,
+                    **_country_fields(countries.get(b.country_id)),
                     "personality": b.personality,
                     "personality_label": PERSONALITIES.get(
                         b.personality, {}).get("label", b.personality),
@@ -541,6 +611,8 @@ def horse_detail(db, horse_id):
         "control": horse.control,
         "front_affinity": horse.front_affinity,
         "back_affinity": horse.back_affinity,
+        "preferred_distance": getattr(horse, "preferred_distance", None),
+        "surface_preference": getattr(horse, "surface_preference", None),
         "owner_id": horse.owner_id, "trainer_id": horse.trainer_id,
         "breeder_id": getattr(horse, "breeder_id", None),
         "career": career,
@@ -597,6 +669,14 @@ def mating_evaluation(db, sire_id, dam_id):
                               ev["lineage_activity"])
     ev["sire_name"] = by_id[sire_id].name
     ev["dam_name"] = by_id[dam_id].name
+    sire_country = _country_fields(country_of_horse(by_id[sire_id]))
+    dam_country = _country_fields(country_of_horse(by_id[dam_id]))
+    ev["sire_country"] = sire_country["country_label"]
+    ev["dam_country"] = dam_country["country_label"]
+    ev["cross_border"] = bool(sire_country["country_id"]
+                              and dam_country["country_id"]
+                              and sire_country["country_id"]
+                              != dam_country["country_id"])
     year = current_year(db)
     sire, dam = by_id[sire_id], by_id[dam_id]
     s_trait, d_trait = trait_of(sire), trait_of(dam)
@@ -705,7 +785,14 @@ def annual_breeding(db, year, rng=None):
                              b.prize_income or 0.0, b.expenses or 0.0)
         candidates = []
         for _ in range(12):
-            sire, dam = rng.choice(sires), rng.choice(mares)
+            dam = rng.choice(mares)
+            dam_cid = _country_fields(country_of_horse(dam))["country_id"]
+            same_country = [x for x in sires
+                            if _country_fields(country_of_horse(x))["country_id"] == dam_cid]
+            if same_country and rng.random() < 0.7:
+                sire = rng.choice(same_country)
+            else:
+                sire = rng.choice(sires)
             if sire.horse_id == dam.horse_id:
                 continue
             ev = evaluate_mating(by_id, results, sire.horse_id,
@@ -718,9 +805,21 @@ def annual_breeding(db, year, rng=None):
             prob = conception_probability(
                 trait_of(sire, rng), _age(sire, year),
                 trait_of(dam, rng), _age(dam, year))
+            # 国を越える配合: 種牡馬・繁殖牝馬・生産者の国が
+            # 異なれば遠征費がかかるが、勝負師・直観派・理論派は
+            # 新しい血の導入を好み、安定志向は慎重になる。
+            sire_c = _country_fields(country_of_horse(sire))["country_id"]
+            dam_c = _country_fields(country_of_horse(dam))["country_id"]
+            cross = bool(sire_c and dam_c and sire_c != dam_c)
+            travel = round(fee * 0.15) if cross else 0
+            cross_bonus = {"gambler": 0.03, "intuition": 0.02,
+                           "theory": 0.015, "stable": -0.02}.get(
+                               b.personality, 0.0) if cross else 0.0
             candidates.append({"sire_id": sire.horse_id,
                                "dam_id": dam.horse_id,
-                               "evaluation": ev, "stud_fee": fee,
+                               "evaluation": ev, "stud_fee": fee + travel,
+                               "travel_fee": travel, "cross_border": cross,
+                               "cross_border_bonus": cross_bonus,
                                "conception_probability": prob})
         chosen = choose_mating(state, candidates, rng)
         foals_this_year = 0
@@ -733,8 +832,15 @@ def annual_breeding(db, year, rng=None):
             # --- 種付けイベント ---
             state.money -= chosen["stud_fee"]
             state.expenses += chosen["stud_fee"]
+            cross_note = ""
+            if chosen.get("cross_border"):
+                cross_note = (f"【国越え配合】"
+                              f"{_country_fields(country_of_horse(sire))['country_label']}"
+                              f"の種牡馬×"
+                              f"{_country_fields(country_of_horse(dam))['country_label']}"
+                              f"の繁殖牝馬（遠征費{chosen.get('travel_fee', 0):,.0f}）")
             events.append((year, 3, 2,
-                           f"{b.name}（{state.label}）が {sire.name}"
+                           f"{cross_note}{b.name}（{state.label}）が {sire.name}"
                            f"（{_age(sire, year)}歳・{s_trait.label}）× "
                            f"{dam.name}（{_age(dam, year)}歳・"
                            f"{d_trait.label}）に種付け"
@@ -763,21 +869,55 @@ def annual_breeding(db, year, rng=None):
                                  * rng.uniform(*_frac))
                 foal_stamina = max(0.25, foal_growth.ceiling_stamina
                                    * rng.uniform(*_frac))
+                # 得意不得意の継承: 両親の平均を基本に、インブリード
+                # 対象馬の特性が濃いクロスほど強く上書きする
+                _inh = ev.get("inherited_traits") or {}
+                _parent_dists = [d for d in (
+                    getattr(sire, "preferred_distance", None),
+                    getattr(dam, "preferred_distance", None)) if d]
+                foal_distance = int(round(
+                    (sum(_parent_dists) / len(_parent_dists)
+                     if _parent_dists else 1800)
+                    + rng.gauss(0, 120)) // 100 * 100)
+                if _inh.get("preferred_distance"):
+                    foal_distance = int(round(
+                        (foal_distance + _inh["preferred_distance"]) / 2
+                        // 100) * 100)
+                foal_surface = (_inh.get("surface_preference")
+                                or rng.choice([
+                                    getattr(sire, "surface_preference", None),
+                                    getattr(dam, "surface_preference", None),
+                                    "turf"]))
+                foal_temper = rng.choice(
+                    ["normal", "aggressive", "fragile"])
+                if _inh.get("temper_risk", 0) > 0.2 and rng.random() < 0.5:
+                    foal_temper = "fragile"
+                foal_health = rng.uniform(0.85, 0.98) \
+                    - _inh.get("health_risk", 0) * 0.3
                 foal = Horse(
                     name=names.generate(rng), birth_year=year + 1,
                     sex=rng.choice(["male", "female"]), color=dam.color,
                     speed=foal_speed,
                     stamina=foal_stamina,
                     father_id=sire.horse_id, mother_id=dam.horse_id,
-                    owner_id=rng.choice(owners).owner_id if owners else None,
-                    trainer_id=(rng.choice(trainers).trainer_id
+                    owner_id=(rng.choice([o for o in owners
+                                          if o.country_id == b.country_id]
+                                         or owners).owner_id
+                              if owners else None),
+                    trainer_id=(rng.choice([t for t in trainers
+                                            if t.country_id == b.country_id]
+                                           or trainers).trainer_id
                                 if trainers else None),
                     breeder_id=b.breeder_id, status="young",
-                    fatigue=0.0, health=rng.uniform(0.85, 0.98),
+                    fatigue=0.0, health=max(0.5, foal_health),
                     mental=rng.uniform(0.45, 0.95),
-                    temper=rng.choice(["normal", "aggressive", "fragile"]),
-                    running_style=rng.choice(
-                        ["escape", "front", "stalk", "close", "versatile"]),
+                    temper=foal_temper,
+                    running_style=(_inh.get("running_style")
+                                   or rng.choice(
+                                       ["escape", "front", "stalk",
+                                        "close", "versatile"])),
+                    preferred_distance=max(1000, min(3200, foal_distance)),
+                    surface_preference=foal_surface,
                     front_affinity=rng.uniform(0.85, 1.15),
                     back_affinity=rng.uniform(0.85, 1.15),
                     fertility_base=foal_trait.base,
@@ -850,3 +990,388 @@ def annual_breeding(db, year, rng=None):
                                category="breeding", description=text))
     db.flush()
     return [text for _, _, _, text in events]
+
+
+# ---------------- world trends / power / auction ----------------
+
+def _lineage_trends(db, year):
+    """新しい系統の発生と衰退。系統活性を5年前と比較する。"""
+    horses = db.query(Horse).all()
+    by_id = index_horses(horses)
+    results = db.query(RaceResult).all()
+    now = lineage_activity(by_id, results, year)
+    past_results = [r for r in results if (r.year or year) <= year - 5]
+    past = lineage_activity(by_id, past_results, year - 5)
+    first_foal_year = {}
+    for h in horses:
+        if h.father_id:
+            root = sire_line_root(by_id, h.horse_id)
+            if h.birth_year:
+                first_foal_year[root] = min(
+                    first_foal_year.get(root, h.birth_year), h.birth_year)
+    emerging, declining = [], []
+    for root, a in now.items():
+        founder = by_id.get(root)
+        entry = {"root_id": root,
+                 "name": founder.name if founder else str(root),
+                 **(_country_fields(country_of_horse(founder))
+                    if founder else {}),
+                 "activity": a["activity"], "wins": a["wins"],
+                 "foals": a["foals"],
+                 "first_foal_year": first_foal_year.get(root)}
+        if (first_foal_year.get(root, year) >= year - 4
+                and a["foals"] >= 2):
+            emerging.append(entry)
+        before = past.get(root, {}).get("activity", 0.0)
+        if before >= 0.8 and a["activity"] < before * 0.6:
+            declining.append({**entry, "activity_5y_ago": before})
+    emerging.sort(key=lambda d: -d["activity"])
+    declining.sort(key=lambda d: d["activity"])
+    return emerging[:5], declining[:5]
+
+
+def world_trends(db, year=None):
+    """世界観・勢力・国ごとのトレンド。
+
+    もともとのシミュレーションで見ていた国の特性（スピード/
+    スタミナ寄り）、馬主思想、世代統計、系統活性を、国ごとの
+    勢力（その年の勝ち数・賞金・現役能力）とあわせて返す。"""
+    if year is None:
+        year = current_year(db)
+        # 年末処理後は現在年が翌年に進んでいるため、結果のある
+        # 最新年を「今年」として勢力を測る
+        if not db.query(RaceResult).filter(RaceResult.year == year).first():
+            latest = (db.query(RaceResult.year)
+                      .order_by(RaceResult.year.desc()).first())
+            if latest:
+                year = latest[0]
+    horses = db.query(Horse).all()
+    by_id = index_horses(horses)
+    stats_year = _result_stats(db, year)
+    stats_all = _result_stats(db)
+    activity = lineage_activity(by_id, db.query(RaceResult).all(), year)
+    countries = []
+    for c in db.query(Country).order_by(Country.country_id).all():
+        mine = [h for h in horses
+                if _country_fields(country_of_horse(h))["country_id"]
+                == c.country_id]
+        active = [h for h in mine if h.status == "active"]
+        retired = [h for h in mine if h.status == "retired"]
+        wins = sum(stats_year.get(h.horse_id, {}).get("wins", 0)
+                   for h in mine)
+        prize = sum(stats_year.get(h.horse_id, {}).get("prize", 0.0)
+                    for h in mine)
+        graded = sum(stats_year.get(h.horse_id, {}).get("graded_wins", 0)
+                     for h in mine)
+        owners = [o for o in db.query(Owner).all()
+                  if o.country_id == c.country_id]
+        trainers = [t for t in db.query(Trainer).all()
+                    if t.country_id == c.country_id]
+        breeders = [b for b in db.query(Breeder).all()
+                    if b.country_id == c.country_id]
+        ideology = {}
+        for o in owners:
+            ideology[o.ideology] = ideology.get(o.ideology, 0) + 1
+        skills = {}
+        for t in trainers:
+            skills[t.skill] = skills.get(t.skill, 0) + 1
+        # その国で最も活性の高い系統
+        roots = {}
+        for h in active:
+            root = sire_line_root(by_id, h.horse_id)
+            roots[root] = roots.get(root, 0) + 1
+        top_root = max(roots, key=lambda r: activity.get(r, {})
+                       .get("activity", 0)) if roots else None
+        founder = by_id.get(top_root) if top_root else None
+        avg_speed = (sum(h.speed or 0 for h in active) / len(active)
+                     if active else 0.0)
+        avg_stamina = (sum(h.stamina or 0 for h in active) / len(active)
+                       if active else 0.0)
+        countries.append({
+            **_country_fields(c),
+            "trait_label": COUNTRY_TRAIT_LABELS.get(c.name),
+            "active_horses": len(active), "retired_horses": len(retired),
+            "avg_speed": round(avg_speed, 3),
+            "avg_stamina": round(avg_stamina, 3),
+            "wins_this_year": wins, "graded_wins_this_year": graded,
+            "prize_this_year": prize,
+            "owner_money": sum(o.money or 0 for o in owners),
+            "ideology": ideology, "trainer_skills": skills,
+            "breeders_active": sum(1 for b in breeders
+                                   if b.status == "active"),
+            "breeders_bankrupt": sum(1 for b in breeders
+                                     if b.status == "bankrupt"),
+            "top_lineage": ({"root_id": top_root,
+                             "name": founder.name if founder else None,
+                             "activity": activity.get(top_root, {})
+                             .get("activity", 0.0),
+                             "active_horses": roots[top_root]}
+                            if top_root else None),
+            "power_score": round(wins * 10 + graded * 25
+                                 + prize / 10000
+                                 + len(active) * 0.5
+                                 + (avg_speed + avg_stamina) * 10, 2),
+        })
+    total_power = sum(c["power_score"] for c in countries) or 1.0
+    for c in countries:
+        c["power_share"] = round(c["power_score"] / total_power, 4)
+    countries.sort(key=lambda d: -d["power_score"])
+    emerging, declining = _lineage_trends(db, year)
+    stat = (db.query(GenerationStat)
+            .order_by(GenerationStat.year.desc()).first())
+    era_years = max(0, year - START_YEAR)
+    if era_years < 5:
+        era = "創設期（創設世代が走り、引退と繁殖が始まる年代）"
+    elif era_years < 20:
+        era = "系統形成期（父系が分かれ、国の色が出てくる年代）"
+    elif era_years < 50:
+        era = "覇権争いの時代（強い系統と国の勢力が入れ替わる年代）"
+    else:
+        era = "歴史の積み重なった世界（殿堂馬と衰退した系統が残る年代）"
+    dominant = countries[0] if countries else None
+    return {
+        "year": year, "era": era, "years_since_start": era_years,
+        "dominant_country": dominant["country_label"] if dominant else None,
+        "countries": countries,
+        "emerging_lineages": emerging,
+        "declining_lineages": declining,
+        "generation": ({"year": stat.year, "avg_speed": stat.avg_speed,
+                        "avg_stamina": stat.avg_stamina}
+                       if stat else None),
+    }
+
+
+def record_annual_trends(db, year):
+    """年末トレンドを年表へ流す（同じ年は一度だけ）。"""
+    marker = f"{year}年 年末トレンド"
+    exists = (db.query(HistoricalEvent)
+              .filter(HistoricalEvent.category == "trend",
+                      HistoricalEvent.description.like(marker + "%"))
+              .first())
+    if exists:
+        return []
+    trends = world_trends(db, year)
+    parts = [f"{c['country_label']} 勢力{c['power_share']:.0%}"
+             f"（{c['wins_this_year']}勝・重賞{c['graded_wins_this_year']}勝）"
+             for c in trends["countries"]]
+    text = f"{marker}: {trends['era']}。最強勢力は" \
+           f"{trends['dominant_country']}。" + " / ".join(parts)
+    events = [text]
+    for e in trends["emerging_lineages"][:3]:
+        events.append(f"新しい系統「{e['name']}系」が台頭"
+                      f"（{e.get('country_label') or ''}・活性{e['activity']:.2f}）")
+    for d in trends["declining_lineages"][:3]:
+        events.append(f"系統「{d['name']}系」が衰退"
+                      f"（活性{d['activity_5y_ago']:.2f}→{d['activity']:.2f}）")
+    for text in events:
+        db.add(HistoricalEvent(year=year, month=12, week=4,
+                               category="trend", description=text))
+    db.flush()
+    return events
+
+
+def annual_auction(db, year, rng=None):
+    """国ごとのセリ。別国の馬主が落札すれば馬が国を越える。
+
+    出品は2〜5歳の現役・幼駒から国ごとに数頭。入札額は能力と
+    馬主思想（trendは流行馬に強気、antiは割安狙い、spinは気分）
+    と資金で決まり、落札額は売り手馬主へ渡る。所属国は馬主の
+    国で決まるため、落札と同時に一覧・ランキングへ反映される。"""
+    rng = rng or random.Random(f"auction:{year}")
+    owners = db.query(Owner).all()
+    trainers = db.query(Trainer).all()
+    if not owners:
+        return []
+    horses = [h for h in db.query(Horse).all()
+              if h.status in ("active", "young")
+              and 2 <= _age(h, year) <= 5 and h.owner_id]
+    by_country = defaultdict(list)
+    for h in horses:
+        cid = _country_fields(country_of_horse(h))["country_id"]
+        if cid:
+            by_country[cid].append(h)
+    events = []
+    for cid, pool in sorted(by_country.items()):
+        rng.shuffle(pool)
+        for horse in pool[:3]:
+            ability = ((horse.speed or 0.5) + (horse.stamina or 0.5)) / 2
+            base_price = 30000 + ability * 220000
+            bids = []
+            for owner in owners:
+                if owner.owner_id == horse.owner_id:
+                    continue
+                factor = {"trend": 1.25, "anti": 0.8,
+                          "spin": rng.uniform(0.7, 1.5)}.get(
+                              owner.ideology, 1.0)
+                if owner.country_id == cid:
+                    factor *= 1.2   # 地元馬主が競り落としやすい
+                elif owner.ideology == "trend":
+                    factor *= 1.1   # 他国の流行血統を欲しがる
+                else:
+                    factor *= 0.85  # 輸送・検疫の分だけ慎重
+                bid = base_price * factor * rng.uniform(0.75, 1.2)
+                if (owner.money or 0) >= bid:
+                    bids.append((bid, owner))
+            if not bids:
+                continue
+            price, buyer = max(bids, key=lambda x: x[0])
+            # 売り手が納得する下限を下回れば不成立
+            if price < base_price * 0.8:
+                continue
+            seller = horse.owner
+            from_country = _country_fields(country_of_horse(horse))
+            buyer.money -= price
+            if seller:
+                seller.money = (seller.money or 0) + price
+            horse.owner_id = buyer.owner_id
+            horse.owner = buyer
+            local_trainers = [t for t in trainers
+                              if t.country_id == buyer.country_id]
+            if local_trainers:
+                chosen_trainer = rng.choice(local_trainers)
+                horse.trainer_id = chosen_trainer.trainer_id
+                horse.trainer = chosen_trainer
+            db.flush()
+            to_country = _country_fields(country_of_horse(horse))
+            cross = from_country["country_id"] != to_country["country_id"]
+            text = (f"セリ: {horse.name} が {seller.name if seller else '?'}"
+                    f"（{from_country['country_label']}）から {buyer.name}"
+                    f"（{to_country['country_label']}）へ {price:,.0f} で落札"
+                    + ("【国を越える移籍】" if cross else ""))
+            events.append(text)
+            db.add(HistoricalEvent(year=year, month=11, week=2,
+                                   category="auction", description=text))
+    db.flush()
+    return events
+
+
+# ---------------- hall of fame / race history ----------------
+
+HALL_OF_FAME_CRITERIA = {
+    "active": ("現役G1 5勝以上", 5),
+    "sire": ("種牡馬として直子のG1勝20勝以上", 20),
+    "broodmare": ("繁殖牝馬として直子のG1勝7勝以上", 7),
+}
+
+
+def _g1_wins_by_horse(db):
+    grades = {r.race_id: r.grade for r in db.query(Race).all()}
+    wins = defaultdict(int)
+    for r in db.query(RaceResult).filter(RaceResult.rank == 1).all():
+        if grades.get(r.race_id) == "G1":
+            wins[r.horse_id] += 1
+    return wins
+
+
+def evaluate_hall_of_fame(db, year):
+    """年度末に国ごとの表彰馬を評価する。
+
+    基準: 現役時にG1 5勝以上 / 種牡馬として直子のG1勝20勝以上 /
+    繁殖牝馬として直子のG1勝7勝以上。国は表彰時点の所属国
+    （馬主の国）で記録する。国を越えて移籍した馬は、基準を
+    満たした年度末に所属していた国の表彰馬になる。一度表彰
+    された馬は同じ基準では重複表彰しない。"""
+    horses = db.query(Horse).all()
+    by_id = index_horses(horses)
+    g1 = _g1_wins_by_horse(db)
+    offspring_g1 = defaultdict(int)
+    for h in horses:
+        if g1.get(h.horse_id):
+            if h.father_id:
+                offspring_g1[("sire", h.father_id)] += g1[h.horse_id]
+            if h.mother_id:
+                offspring_g1[("broodmare", h.mother_id)] += g1[h.horse_id]
+    existing = {(e.horse_id, e.category)
+                for e in db.query(HallOfFameEntry).all()}
+    events = []
+    checks = []
+    for h in horses:
+        if g1.get(h.horse_id, 0) >= HALL_OF_FAME_CRITERIA["active"][1]:
+            checks.append((h, "active", g1[h.horse_id]))
+    for (category, pid), total in offspring_g1.items():
+        if total >= HALL_OF_FAME_CRITERIA[category][1] and pid in by_id:
+            checks.append((by_id[pid], category, total))
+    for horse, category, total in checks:
+        if (horse.horse_id, category) in existing:
+            continue
+        country = country_of_horse(horse)
+        label, _threshold = HALL_OF_FAME_CRITERIA[category]
+        db.add(HallOfFameEntry(
+            horse_id=horse.horse_id,
+            country_id=getattr(country, "country_id", None),
+            category=category, achieved_year=year, g1_wins=total,
+            criteria=label))
+        existing.add((horse.horse_id, category))
+        country_label = _country_fields(country)["country_label"]
+        text = (f"表彰馬: {horse.name} が{country_label}の殿堂入り"
+                f"（{label}・G1 {total}勝・{year}年）")
+        events.append(text)
+        db.add(HistoricalEvent(year=year, month=12, week=4,
+                               category="hall_of_fame", description=text))
+    db.flush()
+    return events
+
+
+def hall_of_fame(db, country_id=None, year=None, category=None):
+    """国別・年別・基準別の表彰馬一覧（歴史として眺める）。"""
+    countries = {c.country_id: c for c in db.query(Country).all()}
+    horses = {h.horse_id: h for h in db.query(Horse).all()}
+    out = []
+    for e in db.query(HallOfFameEntry).all():
+        if country_id and e.country_id != country_id:
+            continue
+        if year and e.achieved_year != year:
+            continue
+        if category and e.category != category:
+            continue
+        horse = horses.get(e.horse_id)
+        out.append({
+            "id": e.horse_id, "entry_id": e.entry_id,
+            "name": horse.name if horse else None,
+            "status": horse.status if horse else None,
+            "sex": horse.sex if horse else None,
+            "birth_year": horse.birth_year if horse else None,
+            **_country_fields(countries.get(e.country_id)),
+            "category": e.category,
+            "category_label": {"active": "現役", "sire": "種牡馬",
+                               "broodmare": "繁殖牝馬"}.get(e.category),
+            "achieved_year": e.achieved_year,
+            "g1_wins": e.g1_wins, "criteria": e.criteria,
+        })
+    out.sort(key=lambda d: (d["achieved_year"] or 0, d["country"] or "",
+                            d["category"] or ""))
+    return out
+
+
+def race_history(db, race_id):
+    """レースごとの各年度勝ち馬一覧（年順、1〜3位付き）。"""
+    race = db.query(Race).get(race_id)
+    if race is None:
+        return None
+    countries = {c.country_id: c for c in db.query(Country).all()}
+    horses = {h.horse_id: h for h in db.query(Horse).all()}
+    by_year = {}
+    for r in db.query(RaceResult).filter(
+            RaceResult.race_id == race_id, RaceResult.rank <= 3).all():
+        horse = horses.get(r.horse_id)
+        by_year.setdefault(r.year, []).append({
+            "rank": r.rank, "horse_id": r.horse_id,
+            "horse_name": horse.name if horse else None,
+            **(_country_fields(country_of_horse(horse)) if horse else {}),
+            "prize": r.prize, "time": r.time,
+            "month": r.month, "week": r.week})
+    years = []
+    for year in sorted(by_year):
+        podium = sorted(by_year[year], key=lambda d: d["rank"])
+        winner = podium[0] if podium else {}
+        years.append({"year": year, "podium": podium,
+                      "horse_id": winner.get("horse_id"),
+                      "horse_name": winner.get("horse_name"),
+                      "country_label": winner.get("country_label")})
+    return {
+        "race_id": race.race_id, "race_name": race.name,
+        "grade": race.grade, "distance": race.distance,
+        "surface": race.surface, "prize": race.prize,
+        **_country_fields(countries.get(race.country_id)),
+        "years": years,
+    }

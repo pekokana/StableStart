@@ -83,6 +83,8 @@ class WorldSeeder:
                     running_style=h["running_style"],
                     front_affinity=h["front_affinity"],
                     back_affinity=h["back_affinity"],
+                    preferred_distance=h.get("preferred_distance"),
+                    surface_preference=h.get("surface_preference"),
 
                     owner_id=owner_map[h["owner"]],
                     trainer_id=trainer_map[h["trainer"]],

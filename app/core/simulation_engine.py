@@ -175,6 +175,16 @@ class SimulationEngine:
                 0.5 * horse.speed +
                 horse.stamina * (race.distance / 2400)
             )
+            # 得意距離・馬場適性
+            pref = getattr(horse, "preferred_distance", None)
+            if pref and race.distance:
+                fitness -= abs(race.distance - pref) / 4000
+            surface_pref = getattr(horse, "surface_preference", None)
+            if surface_pref and race.surface:
+                if surface_pref == race.surface:
+                    fitness += 0.03
+                elif surface_pref != "both":
+                    fitness -= 0.03
 
             # 血統を少し反映
             fitness += self.pedigree_bonus(horse)
@@ -263,15 +273,25 @@ class SimulationEngine:
             horse.fatigue += 0.2
             horse.health -= 0.02
 
-            # ログ追加
-            event = HistoricalEvent(
-                year=self.year,
-                month=self.month,
-                week=self.week,
-                category="race",
-                description=f"{race.name}（{race.grade}）: {i+1}位 {horse.name}"
-            )
-            self.db.add(event)
+            # ログ追加（観賞用に1〜3位まで。国・距離・グレード付き）
+            if i < 3:
+                country = "?"
+                try:
+                    from app.db.models import Country as _Country
+                    _c = self.db.query(_Country).get(race.country_id)
+                    country = _c.name if _c else "?"
+                except Exception:
+                    pass
+                event = HistoricalEvent(
+                    year=self.year,
+                    month=self.month,
+                    week=self.week,
+                    category="race",
+                    description=(f"{country}国 {race.name}"
+                                 f"（{race.grade}・{race.distance}m）: "
+                                 f"{i+1}位 {horse.name}")
+                )
+                self.db.add(event)
 
         # --------------------------
         # 脚質×結果ログ
@@ -400,6 +420,27 @@ class SimulationEngine:
         # 明示イベントとして年末処理から1回だけ呼ぶ（旧・年末配合
         # フェーズの置き換えで、二重には走らない）
         self.breeding_phase()
+
+        # 国ごとのセリ（別国の馬主が落札すれば馬が国を越える）
+        try:
+            from app.breeding.service import annual_auction
+            annual_auction(self.db, self.year)
+        except Exception as e:
+            print(f"auction_phase skipped: {e}")
+
+        # 国ごとの表彰馬（殿堂）の年度末評価
+        try:
+            from app.breeding.service import evaluate_hall_of_fame
+            evaluate_hall_of_fame(self.db, self.year)
+        except Exception as e:
+            print(f"hall_of_fame_phase skipped: {e}")
+
+        # 年末トレンド（勢力・新しい系統・衰退）を年表へ
+        try:
+            from app.breeding.service import record_annual_trends
+            record_annual_trends(self.db, self.year)
+        except Exception as e:
+            print(f"trend_phase skipped: {e}")
 
     # ==========================
     # ライフサイクル（世代交代）

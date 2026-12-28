@@ -199,6 +199,10 @@ class Horse(Base):
     ceiling_stamina = Column(Float)    # 個体ごとの到達上限（スタミナ）
     growth_rate = Column(Float)        # 伸びやすさの個体差
 
+    # 得意不得意（インブリードで対象馬から強く引き継がれる）
+    preferred_distance = Column(Integer)   # 得意距離(m)
+    surface_preference = Column(String)    # turf / dirt / both
+
     # 交換コードで外部世界から持ち込まれた馬の出身情報。
     # 自世界生まれは NULL。external_uid は二重取り込み防止の個体識別子。
     origin_world_name = Column(String)
@@ -470,3 +474,24 @@ class MatingRecord(Base):
     sire_fertility = Column(Float)           # 種牡馬側の推定受胎率
     dam_fertility = Column(Float)            # 繁殖牝馬側の推定受胎率
     fee_refunded = Column(Float)             # 不受胎返金の額
+
+
+class HallOfFameEntry(Base):
+    """国ごとの表彰馬（殿堂）。年度末評価で基準を満たした馬を
+    一度だけ記録する。category: active（現役G1 5勝以上）/
+    sire（直子のG1勝20勝以上）/ broodmare（直子のG1勝7勝以上）。
+    国は表彰時点の所属国（馬主の国）で記録する。"""
+    __tablename__ = "hall_of_fame_entries"
+
+    entry_id = Column(Integer, primary_key=True, autoincrement=True)
+    horse_id = Column(Integer, ForeignKey("horses.horse_id"), index=True)
+    country_id = Column(Integer, ForeignKey("countries.country_id"))
+    category = Column(String, index=True)
+    achieved_year = Column(Integer, index=True)
+    g1_wins = Column(Integer)
+    criteria = Column(String)
+
+    __table_args__ = (
+        UniqueConstraint("horse_id", "category",
+                         name="uq_hall_of_fame_horse_category"),
+    )
