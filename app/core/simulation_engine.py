@@ -7,6 +7,8 @@ from app.db.dao.RaceEntryDAO import RaceEntryDAO
 from app.utils.time_utils import calc_week_diff
 import random
 
+from app.game_calendar import START_YEAR
+
 class SimulationEngine:
 
     def __init__(self, db):
@@ -17,7 +19,7 @@ class SimulationEngine:
         self.result_dao = ResultDAO()
         self.entry_dao = RaceEntryDAO()
 
-        self.year = 1
+        self.year = START_YEAR
         self.month = 1
         self.week = 1
 
