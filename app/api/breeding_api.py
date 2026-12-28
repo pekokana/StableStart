@@ -47,6 +47,15 @@ def broodmares(year: int = None):
     return _run(service.broodmare_ranking, year)
 
 
+@router.get("/horse/{horse_id}")
+def horse_detail(horse_id: int):
+    """馬の詳細（ステータス・戦績・繁殖成績・物語）。"""
+    detail = _run(service.horse_detail, horse_id)
+    if detail is None:
+        raise HTTPException(404, "horse not found")
+    return detail
+
+
 @router.get("/horse/{horse_id}/foals")
 def foals(horse_id: int):
     return _run(service.foals_of, horse_id)
