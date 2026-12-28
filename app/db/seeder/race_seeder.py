@@ -10,6 +10,7 @@ import random
 
 from app.db.models import Race, RaceCalendar
 from app.paths import resource_path
+from app.game_calendar import START_YEAR
 
 DEFAULT_RACES = [
     {"name": "{place}クラシック", "grade": "G1", "distance": 2400,
@@ -53,6 +54,6 @@ class RaceSeeder:
                 # 年次開催: カレンダーの year は雛形年。毎年同じ月・週に
                 # 開催される（RaceDAO は月・週で引く）
                 self.db.add(RaceCalendar(
-                    race_id=race.race_id, year=1,
+                    race_id=race.race_id, year=START_YEAR,
                     month=t.get("month", 1), week=t.get("week", 1)))
         self.db.commit()
