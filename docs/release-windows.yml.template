@@ -1,0 +1,46 @@
+name: Release (Windows EXE)
+
+# Push a version tag (e.g. v0.2.0) to build the Windows EXE and attach a zip
+# to a GitHub Release. Manual runs only build an artifact (no release).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Build EXE
+        shell: pwsh
+        run: ./scripts/build_windows.ps1
+      - name: Zip distribution folder
+        shell: pwsh
+        run: Compress-Archive -Path dist/StableStart -DestinationPath StableStart-windows.zip
+      - name: Upload artifact (manual runs)
+        uses: actions/upload-artifact@v4
+        with:
+          name: StableStart-windows
+          path: StableStart-windows.zip
+      - name: Create GitHub Release (tag runs only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: StableStart-windows.zip
+          generate_release_notes: true
+          body: |
+            ## StableStart Windows版
+
+            1. `StableStart-windows.zip` をダウンロードして展開する
+            2. フォルダ内の `StableStart.exe` をダブルクリックする
+            3. ブラウザで観賞画面が開きます（開かない場合は http://127.0.0.1:8000/observe ）
+
+            セーブデータ（`stablestart.db` / `idle_state.json`）は EXE と同じ
+            フォルダに作られます。やり直すときはこの2ファイルを消してください。
+            詳しくは docs/manual.md を参照してください。
