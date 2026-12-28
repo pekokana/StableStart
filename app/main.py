@@ -1,6 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from app.api.sim_api import router
+from app.api.idle_api import router as idle_router
 from fastapi.responses import HTMLResponse
 from app.services.query_service import (
     get_logs_service,
@@ -20,6 +21,7 @@ async def lifespan(app: FastAPI):
 # APIルーターの設定
 app = FastAPI(lifespan=lifespan)
 app.include_router(router)
+app.include_router(idle_router)
 # 静的ファイルとテンプレートの設定
 app.mount("/static", StaticFiles(directory="app/web/static"), name="static")
 
@@ -55,3 +57,7 @@ def logs(request: Request):
         "request": request,
         "logs": data
     })
+
+@app.get("/observe", response_class=HTMLResponse)
+def observe(request: Request):
+    return templates.TemplateResponse(request=request, name="observe.html", context={})
