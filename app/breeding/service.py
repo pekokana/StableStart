@@ -37,7 +37,9 @@ def _horse_dict(h, stats=None):
          "mother": h.mother.name if h.mother else None,
          "owner": h.owner.name if h.owner else None,
          "trainer": h.trainer.name if h.trainer else None,
-         "breeder": h.breeder.name if getattr(h, "breeder", None) else None}
+         "breeder": h.breeder.name if getattr(h, "breeder", None) else None,
+         "origin_world_name": getattr(h, "origin_world_name", None),
+         "origin_world_id": getattr(h, "origin_world_id", None)}
     if stats is not None:
         d.update(stats)
     return d
@@ -345,7 +347,17 @@ def breeder_ranking(db):
 
 def pedigree_view(db, horse_id, depth=5):
     by_id = index_horses(db.query(Horse).all())
-    return ancestor_tree(by_id, horse_id, max_depth=depth)
+    tree = ancestor_tree(by_id, horse_id, max_depth=depth)
+    horse = by_id.get(horse_id)
+    if tree is not None and horse is not None:
+        tree["origin_world_name"] = getattr(horse, "origin_world_name", None)
+        tree["origin_world_id"] = getattr(horse, "origin_world_id", None)
+        # 外部世界から持ち込んだ馬: 祖先が自世界にいない分は
+        # 持ち込み血統データとしてそのまま表示する
+        if getattr(horse, "imported_pedigree", None):
+            import json as _json
+            tree["imported_pedigree"] = _json.loads(horse.imported_pedigree)
+    return tree
 
 
 def descendants_view(db, horse_id, offset=0, limit=100):
