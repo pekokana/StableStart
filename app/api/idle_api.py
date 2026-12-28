@@ -2,7 +2,7 @@
 import time
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import HTMLResponse
-from app.idle.clock import IdleClock, PRESETS
+from app.idle.clock import IdleClock, PRESETS, PRESET_LABELS
 from app.idle.runner import IdleRunner
 from app.idle.state import IdleState
 from app.idle.worldgen import generate_world
@@ -43,8 +43,6 @@ def speed(preset: str):
     _state.save(STATE_PATH)
     return {"preset": preset, "years_per_minute": PRESETS[preset]}
 
-PRESET_LABELS = {"slow": "ゆっくり（10分=1年）", "normal": "通常（10分=10年）",
-                 "fast": "速い（10分=60年）", "turbo": "爆速（1分=60年）"}
 
 
 def start_on_boot():

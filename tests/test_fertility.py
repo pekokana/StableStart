@@ -117,11 +117,11 @@ class TestBreedingSeasonDB(unittest.TestCase):
                        country_id=1))
         db.add_all([
             Horse(name="低受胎種牡馬", sex="male", birth_year=5, speed=0.7,
-                  stamina=0.6, status="active", owner_id=1, trainer_id=1,
+                  stamina=0.6, status="retired", owner_id=1, trainer_id=1,
                   fertility_base=0.20, fertility_decline=0.04,
                   fertility_kind=sire_kind),
             Horse(name="低受胎牝馬", sex="female", birth_year=5, speed=0.6,
-                  stamina=0.7, status="active", owner_id=1, trainer_id=1,
+                  stamina=0.7, status="retired", owner_id=1, trainer_id=1,
                   fertility_base=0.20, fertility_decline=0.04,
                   fertility_kind=dam_kind),
         ])

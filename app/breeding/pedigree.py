@@ -31,9 +31,13 @@ def ancestor_tree(by_id, horse_id, max_depth=5):
         h = by_id.get(hid)
         if h is None:
             return None
+        fid0, mid0 = _get(h, "father_id"), _get(h, "mother_id")
         out = {"id": hid, "name": _get(h, "name"), "sex": _get(h, "sex"),
                "birth_year": _get(h, "birth_year"), "depth": depth,
-               "father": None, "mother": None, "has_more": False, "cycle": False}
+               "father": None, "mother": None, "has_more": False,
+               "cycle": False,
+               # 創設世代: 父母がおらず血統はここで止まる
+               "founding": not fid0 and not mid0}
         if hid in path:
             out["cycle"] = True
             return out

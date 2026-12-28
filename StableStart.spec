@@ -7,6 +7,7 @@ datas = [
     ("app/web/templates", "app/web/templates"),
     ("app/web/static", "app/web/static"),
     ("app/data/horse_names", "app/data/horse_names"),
+    ("app/data/races.json", "app/data"),
 ]
 hiddenimports = (
     collect_submodules("uvicorn")

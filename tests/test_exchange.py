@@ -128,7 +128,11 @@ class TestExchangeCode(unittest.TestCase):
         trait = trait_of(imported)
         self.assertGreater(fertility_at_age(trait, 4),
                            fertility_at_age(trait, 20))  # 加齢で低下
-        # 繁殖シーズンの候補に入る（3歳以上・存命の牝馬として）
+        # 引退して繁殖入りすれば繁殖シーズンの候補に入る
+        imported.status = "retired"
+        sire = db2.query(Horse).filter(Horse.sex == "male").first()
+        sire.status = "retired"
+        db2.commit()
         events_before = db2.query(Horse).count()
         annual_breeding(db2, 101)
         db2.commit()

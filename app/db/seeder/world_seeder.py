@@ -1,5 +1,4 @@
 from app.db.models import Country, Owner, Trainer, Horse, Pedigree
-import random
 
 class WorldSeeder:
 
@@ -60,18 +59,11 @@ class WorldSeeder:
             # --------------------------
             for h in c["horses"]:
 
-                # 親をランダム選択（簡易）
-                father = None
-                mother = None
-
-                if len(self.db.query(Horse).all()) > 2:
-                    parents = random.sample(self.db.query(Horse).all(), 2)
-                    father = parents[0]
-                    mother = parents[1]
-
+                # 創設世代: 1年目の競走馬に親はいない。
+                # 血統はこの世代から始まり、引退→繁殖で次世代が生まれる。
                 horse = Horse(
                     name=h["name"],
-                    birth_year=1,
+                    birth_year=h.get("birth_year", 1 - h.get("age", 3)),
                     sex=h["sex"],
                     color=h.get("color", "bay"),
 
@@ -90,8 +82,8 @@ class WorldSeeder:
                     owner_id=owner_map[h["owner"]],
                     trainer_id=trainer_map[h["trainer"]],
 
-                    father_id=father.horse_id if father else None,
-                    mother_id=mother.horse_id if mother else None,
+                    father_id=None,
+                    mother_id=None,
 
                     status="active"
                 )

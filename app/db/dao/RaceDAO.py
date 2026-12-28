@@ -22,7 +22,7 @@ class RaceDAO:
             db.query(Race)
             .join(RaceCalendar)
             .filter(
-                RaceCalendar.year == year,
+                # 開催は毎年繰り返される年次スケジュール
                 RaceCalendar.month == month,
                 RaceCalendar.week == week
             )

@@ -39,7 +39,10 @@ def _horse_dict(h, stats=None):
          "trainer": h.trainer.name if h.trainer else None,
          "breeder": h.breeder.name if getattr(h, "breeder", None) else None,
          "origin_world_name": getattr(h, "origin_world_name", None),
-         "origin_world_id": getattr(h, "origin_world_id", None)}
+         "origin_world_id": getattr(h, "origin_world_id", None),
+         # 創設世代: 父母がおらず、血統はこの馬から始まる
+         "founding": not h.father_id and not h.mother_id
+                     and not getattr(h, "origin_world_name", None)}
     if stats is not None:
         d.update(stats)
     return d
@@ -170,7 +173,7 @@ def active_horse_ranking(db, year=None, limit=50):
     stats = _result_stats(db, year)
     rows = []
     for h in db.query(Horse).all():
-        if h.status in ("dead", "retired"):
+        if h.status != "active":
             continue
         s = stats.get(h.horse_id)
         if not s or s["starts"] == 0:
@@ -564,18 +567,57 @@ def annual_breeding(db, year, rng=None):
     horses = db.query(Horse).all()
     by_id = index_horses(horses)
     results = db.query(RaceResult).all()
-    # 繁殖年齢（3歳以上）で存命の馬。常緑型は高齢でも候補に残る
-    sires = [h for h in horses if h.sex == "male" and h.status != "dead"
-             and _age(h, year) >= 3]
-    mares = [h for h in horses if h.sex == "female" and h.status != "dead"
-             and _age(h, year) >= 3]
+    # 繁殖候補は引退して繁殖入りした馬だけ（status=retired）。
+    # 現役競走馬は配合対象にならない。常緑型は高齢でも候補に残る
+    sires = [h for h in horses if h.sex == "male" and h.status == "retired"
+             and 3 <= _age(h, year) <= 30]
+    mares = [h for h in horses if h.sex == "female"
+             and h.status == "retired" and 3 <= _age(h, year) <= 30]
     owners = db.query(Owner).all()
     trainers = db.query(Trainer).all()
     names = NameDictionary.load()
     sire_stats = {r["id"]: r for r in sire_ranking(db, limit=10000)}
     events = []          # (year, month, week, text)
     if not sires or not mares:
-        return []
+        # 創設世代だけの初期世界など、配合先がいない期間。
+        # 生産者は種付けできず、維持費だけがかかる（破産もありうる）。
+        events.append((year, 3, 1,
+                       f"{year}年 繁殖シーズン: 引退馬がまだおらず"
+                       f"種牡馬・繁殖牝馬がいないため配合なし"
+                       f"（競走馬の引退を待つ）"))
+        for b in breeders:
+            state = BreederState(b.name, b.personality, b.money, b.status,
+                                 b.foals_bred or 0, b.wins or 0,
+                                 b.prize_income or 0.0, b.expenses or 0.0)
+            apply_annual_costs(state, mares=1, foals=0)
+            bankrupt = settle_year(state, year)
+            b.money, b.expenses, b.status = (state.money, state.expenses,
+                                             state.status)
+            db.add(BreederFundHistory(
+                breeder_id=b.breeder_id, year=year,
+                money=round(state.money),
+                prize_income=state.prize_income, expenses=state.expenses))
+            if bankrupt:
+                b.bankrupt_year = year
+                events.append((year, 12, 4,
+                               f"{b.name}（{state.label}）が配合先のない"
+                               f"まま資金が尽き破産し退場"))
+                newcomer = generate_breeder(
+                    rng, {x.name for x in db.query(Breeder).all()})
+                db.add(Breeder(name=newcomer.name,
+                               personality=newcomer.personality,
+                               money=newcomer.money, status="active",
+                               foals_bred=0, wins=0, prize_income=0.0,
+                               expenses=0.0, country_id=b.country_id,
+                               founded_year=year + 1))
+                events.append((year, 12, 4,
+                               f"新規生産者 {newcomer.name}"
+                               f"（{newcomer.label}）が参入"))
+        for ev_year, month, week, text in events:
+            db.add(HistoricalEvent(year=ev_year, month=month, week=week,
+                                   category="breeding", description=text))
+        db.flush()
+        return [text for _, _, _, text in events]
     events.append((year, 3, 1,
                    f"{year}年 繁殖シーズン開始（種牡馬{len(sires)}頭・"
                    f"繁殖牝馬{len(mares)}頭）"))
@@ -634,19 +676,20 @@ def annual_breeding(db, year, rng=None):
                 foal = Horse(
                     name=names.generate(rng), birth_year=year + 1,
                     sex=rng.choice(["male", "female"]), color=dam.color,
-                    speed=max(0.0, min(1.0, ability + rng.gauss(0, 0.03))),
-                    stamina=max(0.0, min(1.0, ability + rng.gauss(0, 0.03))),
+                    speed=max(0.25, min(0.92, ability + rng.gauss(0, 0.03))),
+                    stamina=max(0.25, min(0.92, ability + rng.gauss(0, 0.03))),
                     father_id=sire.horse_id, mother_id=dam.horse_id,
                     owner_id=rng.choice(owners).owner_id if owners else None,
                     trainer_id=(rng.choice(trainers).trainer_id
                                 if trainers else None),
-                    breeder_id=b.breeder_id, status="active",
-                    fatigue=0.0, health=1.0, mental=rng.uniform(0.5, 1.0),
+                    breeder_id=b.breeder_id, status="young",
+                    fatigue=0.0, health=rng.uniform(0.85, 0.98),
+                    mental=rng.uniform(0.45, 0.95),
                     temper=rng.choice(["normal", "aggressive", "fragile"]),
                     running_style=rng.choice(
                         ["escape", "front", "stalk", "close", "versatile"]),
-                    front_affinity=rng.uniform(0.8, 1.2),
-                    back_affinity=rng.uniform(0.8, 1.2),
+                    front_affinity=rng.uniform(0.85, 1.15),
+                    back_affinity=rng.uniform(0.85, 1.15),
                     fertility_base=foal_trait.base,
                     fertility_decline=foal_trait.decline,
                     fertility_kind=foal_trait.kind)

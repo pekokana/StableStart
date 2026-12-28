@@ -268,6 +268,7 @@ class Race(Base):
     surface = Column(String)
     turn = Column(String)
     slope = Column(String)
+    prize = Column(Float)   # 優勝賞金（初期設定 app/data/races.json）
 
     results = relationship("RaceResult", back_populates="race")
 

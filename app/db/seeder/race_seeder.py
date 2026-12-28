@@ -1,5 +1,30 @@
-from app.db.models import Race, RaceCalendar
+"""レース体系の初期設定。
+
+レース名・グレード・距離・開催時期・賞金は外部ファイル
+app/data/races.json で設定できる。名前の {place} は国ごとの
+地名語（疾風/大地/星空など）に置き換わり、A_Race_0 のような
+プレースホルダ名にはならない。開催は毎年同じ月・週に繰り返される。
+"""
+import json
 import random
+
+from app.db.models import Race, RaceCalendar
+from app.paths import resource_path
+
+DEFAULT_RACES = [
+    {"name": "{place}クラシック", "grade": "G1", "distance": 2400,
+     "month": 5, "week": 4, "prize": 100000},
+]
+
+
+def load_race_config():
+    path = resource_path("app", "data", "races.json")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data.get("places", {}), data.get("races") or DEFAULT_RACES
+    except Exception:
+        return {}, DEFAULT_RACES
+
 
 class RaceSeeder:
 
@@ -8,80 +33,26 @@ class RaceSeeder:
         self.rng = random.Random(seed)
 
     def seed(self, countries):
-
+        places, templates = load_race_config()
         for country in countries:
-
-            races = self._create_races(country)
-            self._create_calendar(races)
-
-        self.db.commit()
-
-    # ==========================
-    # レース生成
-    # ==========================
-    def _create_races(self, country):
-
-        races = []
-
-        templates = [
-            ("G1", 2400),
-            ("G2", 2000),
-            ("G3", 1600),
-            ("G3", 1200),
-        ]
-
-        for i in range(12):  # 月1本ペース
-
-            grade, distance = self.rng.choice(templates)
-
-            race = Race(
-                name=f"{country.name}_Race_{i}",
-
-                country_id=country.country_id,
-
-                grade=grade,
-
-                distance=distance,
-
-                surface="turf",
-                turn=self.rng.choice(["left", "right"]),
-                slope=self.rng.choice(["flat", "slope"])
-            )
-
-            self.db.add(race)
-            self.db.flush()
-
-            races.append(race)
-
-        return races
-
-    # ==========================
-    # カレンダー生成
-    # ==========================
-    def _create_calendar(self, races):
-
-        for i, race in enumerate(races):
-
-            # 月固定開催
-            month = i + 1
-
-            # G1は月末
-            if race.grade == "G1":
-                weeks = [4]
-
-            # G2は中盤
-            elif race.grade == "G2":
-                weeks = [2, 3]
-
-            # G3は分散
-            else:
-                weeks = [self.rng.randint(1, 4)]
-
-            for w in weeks:
-                cal = RaceCalendar(
-                    race_id=race.race_id,
-                    year=1,
-                    month=month,
-                    week=w
+            words = places.get(country.name) or [country.name]
+            for i, t in enumerate(templates):
+                place = words[i % len(words)]
+                race = Race(
+                    name=t["name"].replace("{place}", place),
+                    country_id=country.country_id,
+                    grade=t.get("grade", "条件"),
+                    distance=t.get("distance", 1600),
+                    surface=t.get("surface", "turf"),
+                    turn=self.rng.choice(["left", "right"]),
+                    slope=self.rng.choice(["flat", "slope"]),
+                    prize=t.get("prize", 10000),
                 )
-                self.db.add(cal)
+                self.db.add(race)
+                self.db.flush()
+                # 年次開催: カレンダーの year は雛形年。毎年同じ月・週に
+                # 開催される（RaceDAO は月・週で引く）
+                self.db.add(RaceCalendar(
+                    race_id=race.race_id, year=1,
+                    month=t.get("month", 1), week=t.get("week", 1)))
+        self.db.commit()
