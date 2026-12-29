@@ -1,0 +1,42 @@
+:root{--bg:#fff8ef;--ink:#263238;--accent:#e67e22;--accent2:#1565c0;
+--card:#ffffff;--muted:#607d8b;--line:#f0dcc4}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",
+"Yu Gothic",Meiryo,sans-serif;background:var(--bg);color:var(--ink);
+line-height:1.8}
+header{background:linear-gradient(135deg,#f39c12,#e67e22);color:#fff;
+padding:3rem 1rem 2.4rem;text-align:center}
+header h1{margin:0;font-size:2.6rem;letter-spacing:.04em}
+header p{margin:.6rem auto 0;max-width:42rem}
+nav{background:#fff;border-bottom:1px solid var(--line);text-align:center;
+padding:.7rem 1rem;position:sticky;top:0}
+nav a{margin:0 .9rem;color:var(--accent2);text-decoration:none;
+font-weight:700}
+nav a:hover{text-decoration:underline}
+main{max-width:56rem;margin:0 auto;padding:1.5rem 1rem 3rem}
+section{background:var(--card);border:1px solid var(--line);
+border-radius:14px;padding:1.4rem 1.6rem;margin:1.2rem 0;
+box-shadow:0 2px 8px rgba(230,126,34,.08)}
+h2{margin-top:0;color:#d35400}
+.btn{display:inline-block;background:var(--accent);color:#fff!important;
+padding:.8rem 1.6rem;border-radius:999px;text-decoration:none;
+font-weight:700;margin:.4rem .4rem .4rem 0}
+.btn.sub{background:var(--accent2)}
+.btn:hover{opacity:.88}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));
+gap:1rem}
+.card{border:1px solid var(--line);border-radius:12px;padding:1rem}
+.card h3{margin-top:0}
+.muted{color:var(--muted);font-size:.92rem}
+code{background:#fdf0dd;padding:.1em .4em;border-radius:6px}
+pre{background:#263238;color:#eceff1;padding:1rem;border-radius:10px;
+overflow-x:auto}
+pre code{background:none;color:inherit}
+table{border-collapse:collapse;width:100%}
+th,td{border:1px solid var(--line);padding:.5rem .7rem;text-align:left}
+figure{margin:0;text-align:center}
+figcaption{color:var(--muted);font-size:.9rem}
+footer{text-align:center;color:var(--muted);padding:2rem 1rem;
+font-size:.9rem}
+.release{border-left:5px solid var(--accent);padding:.4rem 0 .4rem 1rem;
+margin:1rem 0}

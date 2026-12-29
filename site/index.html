@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StableStart ― 眺めてニマニマする放置観賞型・競馬世界シミュレーター</title>
+<meta name="description" content="StableStartは、起動しておくだけで競馬世界の歴史が進んでいく放置観賞型ゲームです。血統、系統の興亡、国の覇権の移り変わりを眺めて楽しめます。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header>
+<h1>StableStart</h1>
+<p>起動しておくだけで競馬世界の歴史が進んでいく、放置観賞型ゲーム。<br>
+ふとした時に眺めて、血統や覇権の移り変わりにニマニマするための道具です。</p>
+</header>
+<nav>
+<a href="index.html">紹介</a>
+<a href="download.html">ダウンロード</a>
+<a href="https://github.com/pekokana/StableStart">GitHub</a>
+<a href="https://github.com/pekokana/StableStart/blob/main/docs/manual.md">マニュアル</a>
+</nav>
+<main>
+<section>
+<h2>これは何？</h2>
+<p>StableStartは、競馬を題材にした進化型エコシステムシミュレーターです。
+プレイヤーが配合や育成を操作するゲームではありません。
+6つの国で馬主・調教師・生産者がそれぞれの思惑で動き、
+馬が生まれ、走り、引退して繁殖入りし、系統が栄えては衰えていく――
+その歴史が勝手に進んでいくのを、眺めて楽しむゲームです。</p>
+<p>作った動機は正直に言うと不純です。
+「自分がふとした時に眺めてニマニマしたいから」。
+だからこそ、操作の忙しさではなく、眺めたときの発見を大事にしています。</p>
+<figure>
+<svg viewBox="0 0 720 220" width="100%" role="img"
+ aria-label="創設世代から世代が進み、系統と覇権が移り変わる図">
+ <defs><marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="4"
+  orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#e67e22"/></marker></defs>
+ <g font-family="sans-serif" font-size="15" text-anchor="middle">
+  <rect x="10" y="70" width="130" height="80" rx="14" fill="#fdebd0"
+   stroke="#e67e22"/><text x="75" y="105">創設世代</text>
+  <text x="75" y="130" font-size="12">現役馬だけの世界</text>
+  <rect x="200" y="70" width="130" height="80" rx="14" fill="#e3f2fd"
+   stroke="#1565c0"/><text x="265" y="105">引退・繁殖</text>
+  <text x="265" y="130" font-size="12">仔が生まれ世代交代</text>
+  <rect x="390" y="70" width="130" height="80" rx="14" fill="#e8f5e9"
+   stroke="#2e7d32"/><text x="455" y="105">系統の興亡</text>
+  <text x="455" y="130" font-size="12">ニックスとインブリード</text>
+  <rect x="580" y="70" width="130" height="80" rx="14" fill="#f3e5f5"
+   stroke="#6a1b9a"/><text x="645" y="105">歴史になる</text>
+  <text x="645" y="130" font-size="12">殿堂・歴代勝ち馬</text>
+  <line x1="142" y1="110" x2="196" y2="110" stroke="#e67e22"
+   stroke-width="3" marker-end="url(#ar)"/>
+  <line x1="332" y1="110" x2="386" y2="110" stroke="#e67e22"
+   stroke-width="3" marker-end="url(#ar)"/>
+  <line x1="522" y1="110" x2="576" y2="110" stroke="#e67e22"
+   stroke-width="3" marker-end="url(#ar)"/>
+  <text x="360" y="40" font-size="16" fill="#d35400">
+   実時間10分 ＝ ゲーム内10年。眺めている間に歴史が進む</text>
+  <text x="360" y="195" font-size="13" fill="#607d8b">
+   6つの国・生産者の破産・国を越える移籍・調教師と馬主の世代交代</text>
+ </g>
+</svg>
+<figcaption>創設世代だけの世界から、世代と歴史が積み重なっていきます。</figcaption>
+</figure>
+<p style="text-align:center">
+<a class="btn" href="download.html">ダウンロードして遊ぶ</a>
+<a class="btn sub" href="https://github.com/pekokana/StableStart/blob/main/docs/manual.md">遊び方マニュアル</a>
+</p>
+</section>
+
+<section>
+<h2>眺めどころ</h2>
+<div class="grid">
+<div class="card"><h3>時間が勝手に進む</h3>
+<p>既定速度は実時間10分＝ゲーム内10年。1分・5分・10分区切りの
+速度プリセットがあり、起動したら前回の続きが自動で再開します。
+閉じている間の進行も設定できます。</p></div>
+<div class="card"><h3>創設世代から始まる世界</h3>
+<p>1000年、現役競走馬だけがいる世界から始まります。
+親子関係も種牡馬・繁殖牝馬もいません。引退して繁殖入りし、
+仔が生まれて世代が進む流れを最初から眺められます。</p></div>
+<div class="card"><h3>血統はどこまでも遡れる</h3>
+<p>ダビスタ／ウイニングポスト風の血統表で5世代表示、
+さらに何世代でも遡れます。インブリード、ニックス（経年で
+相性が変わります）、系統活性、母父の影響まで入っています。</p></div>
+<div class="card"><h3>生産者と破産</h3>
+<p>安定志向／理論派／直観派／勝負師の生産者が配合を決めます。
+生産者賞で稼ぎ、種付け料や維持費で減り、優秀でも破産・退場
+することがあります。国を越えた種付けや、セリでの移籍も起きます。</p></div>
+<div class="card"><h3>国と勢力、殿堂</h3>
+<p>6つの国の勢力割合、系統の発生と衰退、年末トレンドを表示。
+現役G1 5勝、種牡馬として直子のG1勝20勝などの基準で
+国ごとの表彰馬（殿堂）が歴史に残ります。調教師・馬主も
+定年で引退し、世代交代します。</p></div>
+<div class="card"><h3>シード生成と交換コード</h3>
+<p>シード／キーワードから世界地図・毛色・勝負服まで決定的に生成。
+同じシードなら誰の環境でも同じ世界です。どの馬でも交換コードを
+発行して、他の人の世界へ名馬を渡せます。</p></div>
+</div>
+</section>
+
+<section>
+<h2>最新リリース</h2>
+<div id="latest-release">
+<p class="muted">最新リリース情報を取得しています…</p>
+</div>
+<p><a href="https://github.com/pekokana/StableStart/releases">
+GitHub Releases（全バージョン）</a> ／
+<a href="download.html">ダウンロードと起動方法</a></p>
+</section>
+
+<section>
+<h2>記事・読みもの</h2>
+<p>開発の話や遊び方の入口を、Qiitaとnoteに書いています。</p>
+<ul>
+<li><a href="https://qiita.com/zeropfac">Qiita（@zeropfac）</a> ―
+技術寄りの連載（放置観賞の設計、シード生成、血統理論、高速化など）</li>
+<li><a href="https://note.com/pekokana">note（pekokana）</a> ―
+遊んでもらう入口寄りの記事</li>
+<li><a href="https://github.com/pekokana/StableStart/blob/main/docs/manual.md">
+遊び方マニュアル</a> ― 起動から観賞の見どころまで</li>
+</ul>
+</section>
+</main>
+<footer>StableStart ― 放置観賞型・競馬世界シミュレーター ／
+<a href="https://github.com/pekokana/StableStart">GitHubリポジトリ</a></footer>
+<script src="assets/releases.js"></script>
+</body>
+</html>

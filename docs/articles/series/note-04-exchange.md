@@ -14,3 +14,10 @@ StableStartはGitHubで公開しています。Windows版はReleaseから
 `uv sync && uv run uvicorn app.main:app --reload` で起動し、
 http://localhost:8000/observe を開きます。詳しい遊び方は
 リポジトリの `docs/manual.md` にまとめています。
+
+## 紹介・ダウンロードページ
+
+紹介とダウンロードのページも用意しています。
+最新版のダウンロード先がいつも同じURLで済むので、
+記事からはこのページへ案内できます。
+https://pekokana.github.io/StableStart/

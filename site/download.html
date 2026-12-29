@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ダウンロード ― StableStart</title>
+<meta name="description" content="StableStartの最新リリースのダウンロードと起動方法。Windows版はzipを展開してStableStart.exeをダブルクリックするだけです。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header>
+<h1>ダウンロード</h1>
+<p>Windows版は、ダウンロードしてダブルクリックで起動できます。</p>
+</header>
+<nav>
+<a href="index.html">紹介</a>
+<a href="download.html">ダウンロード</a>
+<a href="https://github.com/pekokana/StableStart">GitHub</a>
+<a href="https://github.com/pekokana/StableStart/blob/main/docs/manual.md">マニュアル</a>
+</nav>
+<main>
+<section>
+<h2>最新リリース</h2>
+<div id="latest-release">
+<p class="muted">最新リリース情報を取得しています…</p>
+</div>
+<p>自動取得できない場合は
+<a href="https://github.com/pekokana/StableStart/releases/latest">
+GitHub Releases の最新版ページ</a>から
+<code>StableStart-windows.zip</code> をダウンロードしてください。</p>
+</section>
+
+<section>
+<h2>起動方法（Windows版）</h2>
+<ol>
+<li><code>StableStart-windows.zip</code> をダウンロードして展開する</li>
+<li>フォルダ内の <code>StableStart.exe</code> をダブルクリックする</li>
+<li>ブラウザで観賞画面が開きます
+（開かない場合は <code>http://127.0.0.1:8000/observe</code> を開く）</li>
+</ol>
+<p>セーブデータ（<code>stablestart.db</code> / <code>idle_state.json</code>）は
+EXEと同じフォルダに作られます。世界をやり直すときは、
+サーバーを止めてこの2ファイルを消して再起動してください。
+2回目以降は前回の続きから自動で再開します。</p>
+<h3>必要環境</h3>
+<table>
+<tr><th>Windows版</th><td>Windows PCとブラウザだけ（Python不要）</td></tr>
+<tr><th>開発版</th><td>Python 3.13以上、
+<a href="https://docs.astral.sh/uv/">uv</a>、ブラウザ</td></tr>
+</table>
+</section>
+
+<section>
+<h2>開発版（Python）で遊ぶ</h2>
+<pre><code>uv sync
+uv run uvicorn app.main:app --reload
+# ブラウザで http://localhost:8000/observe を開く</code></pre>
+<p>詳しくは
+<a href="https://github.com/pekokana/StableStart#readme">README</a> と
+<a href="https://github.com/pekokana/StableStart/blob/main/docs/manual.md">
+遊び方マニュアル</a>を参照してください。</p>
+</section>
+
+<section>
+<h2>過去のリリース</h2>
+<div id="release-list">
+<p class="muted">リリース一覧を取得しています…</p>
+</div>
+<p><a href="https://github.com/pekokana/StableStart/releases">
+GitHub Releases（全バージョン）</a></p>
+</section>
+</main>
+<footer>StableStart ― 放置観賞型・競馬世界シミュレーター ／
+<a href="index.html">紹介ページへ戻る</a></footer>
+<script src="assets/releases.js"></script>
+</body>
+</html>

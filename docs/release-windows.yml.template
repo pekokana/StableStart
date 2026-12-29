@@ -44,3 +44,5 @@ jobs:
             セーブデータ（`stablestart.db` / `idle_state.json`）は EXE と同じ
             フォルダに作られます。やり直すときはこの2ファイルを消してください。
             詳しくは docs/manual.md を参照してください。
+            紹介・ダウンロードページ:
+            https://pekokana.github.io/StableStart/
