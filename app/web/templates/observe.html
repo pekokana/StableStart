@@ -17,6 +17,9 @@ button:disabled{opacity:.45} button.speed.active{background:#2e5f8a;color:#fff}
 .main-tabs{position:sticky;top:0;background:#101820;padding:.5em 0;z-index:5}
 .main-tabs button{font-size:1.05em;padding:.5em 1.2em}
 section.page{display:none} section.page.current{display:block}
+.control-tabs{border-bottom:1px solid #33475c;margin-bottom:.6em}
+.control-tabs button{font-size:1.05em;padding:.5em 1.2em}
+.control-panel{display:none} .control-panel.current{display:block}
 .detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:1em}
 .pedigree-wrap{overflow-x:auto}
 table.pedigree{border-collapse:collapse;width:auto;min-width:100%}
@@ -34,7 +37,14 @@ table.pedigree td.cross{outline:2px solid #ffb454;outline-offset:-2px}
 </style>
 </head><body>
 <h1>StableStart — 放置観賞</h1>
-<div class="card">
+<div class="card" id="controlCard">
+  <nav class="tabs control-tabs" id="controlTabs">
+    <button data-control="control" class="active"
+            onclick="showControlTab('control')">通常動作制御</button>
+    <button data-control="setup"
+            onclick="showControlTab('setup')">世界セットアップ</button>
+  </nav>
+  <div class="control-panel current" data-control="control">
   <span id="runBadge" class="badge paused">状態を確認中…</span>
   <span id="status">読み込み中…</span><br>
   <span id="statusSub"></span><br>
@@ -54,17 +64,8 @@ table.pedigree td.cross{outline:2px solid #ffb454;outline-offset:-2px}
   <button class="speed" data-speed="normal1" onclick="post('/idle/speed/normal1')">1分=5年</button>
   <button class="speed" data-speed="fast1" onclick="post('/idle/speed/fast1')">1分=10年</button>
   <button class="speed" data-speed="turbo" onclick="post('/idle/speed/turbo')">爆速(1分=60年)</button>
-</div>
-<nav class="tabs main-tabs" id="mainTabs">
-  <button data-page="observe" onclick="showPage('observe')">観賞</button>
-  <button data-page="setup" onclick="showPage('setup')">世界セットアップ</button>
-  <button data-page="rankings" onclick="showPage('rankings')">一覧・ランキング</button>
-  <button data-page="races" onclick="showPage('races');loadRaces()">レース・勝ち馬</button>
-  <button data-page="pedigree" onclick="showPage('pedigree')">血統・馬詳細</button>
-  <button data-page="exchange" onclick="showPage('exchange')">交換コード・配合評価</button>
-</nav>
-<section class="page" data-page="setup">
-<div class="card" id="setupCard"><h2>世界セットアップ</h2>
+  </div>
+  <div class="control-panel" data-control="setup" id="setupCard">
   <p id="setupNote">シード/キーワードと世界名を決めて、この設定で世界を作成して遊べます。
   初回起動時は自動生成の世界が仮に用意されています。そのまま遊ぶことも、
   下の設定で作り直すこともできます。</p>
@@ -75,8 +76,15 @@ table.pedigree td.cross{outline:2px solid #ffb454;outline-offset:-2px}
   <button onclick="setupWorld(true)">この設定で世界を再作成して遊ぶ</button>
   <span id="setupMsg"></span>
   <p class="warn">再作成すると、いまの世界の馬・人物・履歴など既存データはすべて消えます。</p>
+  </div>
 </div>
-</section>
+<nav class="tabs main-tabs" id="mainTabs">
+  <button data-page="observe" onclick="showPage('observe')">観賞</button>
+  <button data-page="rankings" onclick="showPage('rankings')">一覧・ランキング</button>
+  <button data-page="races" onclick="showPage('races');loadRaces()">レース・勝ち馬</button>
+  <button data-page="pedigree" onclick="showPage('pedigree')">血統・馬詳細</button>
+  <button data-page="exchange" onclick="showPage('exchange')">交換コード・配合評価</button>
+</nav>
 <section class="page" data-page="observe">
 <div class="card"><h2>世界観・勢力・国ごとのトレンド</h2>
   <div id="worldTrends">読み込み中…</div>
@@ -90,6 +98,12 @@ table.pedigree td.cross{outline:2px solid #ffb454;outline-offset:-2px}
 </section>
 <script>
 function esc(s){return String(s??'').replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function showControlTab(tab){
+  document.querySelectorAll('.control-panel').forEach(p=>
+    p.classList.toggle('current', p.dataset.control===tab));
+  document.querySelectorAll('#controlTabs button').forEach(b=>
+    b.classList.toggle('active', b.dataset.control===tab));
+}
 function showPage(page){
   document.querySelectorAll('section.page').forEach(s=>
     s.classList.toggle('current', s.dataset.page===page));

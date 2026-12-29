@@ -87,6 +87,10 @@ class Country(Base):
 class Owner(Base):
     __tablename__ = "owners"
 
+    __table_args__ = (
+        Index("ix_owners_country_status", "country_id", "status"),
+    )
+
     owner_id = Column(Integer, primary_key=True, autoincrement=True)
 
     name = Column(String)
@@ -116,6 +120,10 @@ class Owner(Base):
 class Trainer(Base):
     __tablename__ = "trainers"
 
+    __table_args__ = (
+        Index("ix_trainers_country_status", "country_id", "status"),
+    )
+
     trainer_id = Column(Integer, primary_key=True, autoincrement=True)
 
     name = Column(String)
@@ -143,6 +151,17 @@ class Trainer(Base):
 # ==============================
 class Horse(Base):
     __tablename__ = "horses"
+
+    __table_args__ = (
+        Index("ix_horses_status", "status"),
+        Index("ix_horses_sex_status", "sex", "status"),
+        Index("ix_horses_father", "father_id"),
+        Index("ix_horses_mother", "mother_id"),
+        Index("ix_horses_owner", "owner_id"),
+        Index("ix_horses_trainer", "trainer_id"),
+        Index("ix_horses_breeder", "breeder_id"),
+        Index("ix_horses_status_birth", "status", "birth_year"),
+    )
 
     horse_id = Column(Integer, primary_key=True, autoincrement=True)
 
@@ -237,6 +256,7 @@ class Pedigree(Base):
 
     __table_args__ = (
         Index("idx_pedigree_horse", "horse_id"),
+        Index("idx_pedigree_ancestor", "ancestor_id"),
     )
 
 
@@ -279,6 +299,10 @@ class OwnerTrait(Base):
 class Race(Base):
     __tablename__ = "races"
 
+    __table_args__ = (
+        Index("ix_races_country_grade", "country_id", "grade"),
+    )
+
     race_id = Column(Integer, primary_key=True, autoincrement=True)
 
     name = Column(String, index=True)
@@ -316,6 +340,15 @@ class RaceCalendar(Base):
 class RaceResult(Base):
     __tablename__ = "race_results"
 
+    __table_args__ = (
+        Index("ix_race_results_year_rank", "year", "rank"),
+        Index("ix_race_results_horse_year", "horse_id", "year"),
+        Index("ix_race_results_race_rank_year",
+              "race_id", "rank", "year"),
+        Index("ix_race_results_owner", "owner_id"),
+        Index("ix_race_results_trainer", "trainer_id"),
+    )
+
     race_id = Column(Integer, ForeignKey("races.race_id"), primary_key=True)
     horse_id = Column(Integer, ForeignKey("horses.horse_id"), primary_key=True)
 
@@ -341,6 +374,13 @@ class RaceResult(Base):
 # ==============================
 class HistoricalEvent(Base):
     __tablename__ = "historical_events"
+
+    __table_args__ = (
+        Index("ix_historical_events_category_year",
+              "category", "year"),
+        Index("ix_historical_events_year_month",
+              "year", "month", "week"),
+    )
 
     event_id = Column(Integer, primary_key=True, autoincrement=True)
 
@@ -413,6 +453,10 @@ class RaceEntry(Base):
             "week",
             name="uq_entry"
         ),
+        Index("ix_race_entries_horse", "horse_id"),
+        Index("ix_race_entries_year", "year", "month", "week"),
+        Index("ix_race_entries_owner", "owner_id"),
+        Index("ix_race_entries_trainer", "trainer_id"),
     )
 
 class GameState(Base):
@@ -425,6 +469,10 @@ class GameState(Base):
 
 class Snapshot(Base):
     __tablename__ = "snapshots"
+
+    __table_args__ = (
+        Index("ix_snapshots_year", "year", "month", "week"),
+    )
 
     snapshot_id = Column(Integer, primary_key=True, autoincrement=True)
 
@@ -439,6 +487,11 @@ class Snapshot(Base):
 # ==============================
 class Breeder(Base):
     __tablename__ = "breeders"
+
+    __table_args__ = (
+        Index("ix_breeders_country_status",
+              "country_id", "status"),
+    )
 
     breeder_id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String, index=True)
@@ -458,6 +511,11 @@ class Breeder(Base):
 
 
 class BreederFundHistory(Base):
+
+    __table_args__ = (
+        Index("ix_breeder_fund_history_breeder_year",
+              "breeder_id", "year"),
+    )
     """生産者の資金推移（年次）。破産ドラマを後から眺めるための記録。"""
     __tablename__ = "breeder_fund_history"
 
@@ -470,6 +528,15 @@ class BreederFundHistory(Base):
 
 
 class MatingRecord(Base):
+
+    __table_args__ = (
+        Index("ix_mating_records_breeder", "breeder_id"),
+        Index("ix_mating_records_sire", "sire_id"),
+        Index("ix_mating_records_dam", "dam_id"),
+        Index("ix_mating_records_foal", "foal_id"),
+        Index("ix_mating_records_year_breeder",
+              "year", "breeder_id"),
+    )
     """配合の記録。配合評価（インブリード/ニックス/系統活性）と
     繁殖イベントの結果（受胎可否・受胎率・不受胎返金）を残す。
     不受胎の年は foal_id が NULL のまま記録される。"""
@@ -520,4 +587,6 @@ class HallOfFameEntry(Base):
                          name="uq_hall_of_fame_trainer_category"),
         UniqueConstraint("owner_id", "category",
                          name="uq_hall_of_fame_owner_category"),
+        Index("ix_hall_of_fame_country_category_year",
+              "country_id", "category", "achieved_year"),
     )
