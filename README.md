@@ -14,6 +14,13 @@ StableStart は、競馬を題材にした **進化型エコシステムシミ�
 > 一覧・ランキング・血統の遡上、生産者と破産、繁殖シーズンと受胎率、
 > 世界名と馬の交換コードまで、使い方はすべてこちらにまとまっています。
 
+## 公開ページ（紹介・ダウンロード）
+
+紹介とダウンロードのページを GitHub Pages 用に `site/` へ用意しています。
+公開URLの見込み: https://pekokana.github.io/StableStart/ （有効化手順は
+[docs/release-procedure.md](docs/release-procedure.md) 第7節。最新リリース表示は
+Releases API 取得で自動追随します）
+
 ## Windows版（ダウンロードして遊ぶ）
 
 Python環境なしで遊べる Windows EXE 版を用意しています（Windows専用）。

@@ -1,0 +1,39 @@
+name: Deploy GitHub Pages
+
+# site/ の紹介・ダウンロードページを GitHub Pages へ公開する。
+# 初回だけ、このファイルを .github/workflows/pages.yml として配置し、
+# Settings > Pages > Source を "GitHub Actions" にしてください
+# （手順は docs/release-procedure.md の Pages 節）。
+# 最新リリースの表示はページ側が Releases API で取得するため、
+# Release公開のたびにこのワークフローを回す必要はありません。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

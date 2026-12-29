@@ -106,3 +106,65 @@ git push origin v0.2.0
   新しいタグ（例: `v0.2.1`）で再実行する。タグ自体の
   削除・打ち直しは、既にダウンロードした人がいる場合は
   避けてください
+
+## 7. GitHub Pages 公開ページ（紹介・ダウンロード）
+
+紹介ページとダウンロードページを GitHub Pages で公開できます。
+公開物はリポジトリの `site/` フォルダだけです
+（`docs/` には未投稿記事やマーケティング資料が入っているため、
+docs公開はしません）。
+
+- 公開URLの見込み: https://pekokana.github.io/StableStart/
+- 紹介: `site/index.html` ／ ダウンロード: `site/download.html`
+- **最新リリースの表示は自動追随**します。ページを開いたときに
+  ブラウザが GitHub Releases API を取得して最新版・過去リリースを
+  表示するため、タグを打ってReleaseが作られれば、ページを
+  再デプロイしなくても最新版が出ます
+- ページ自体（紹介文など）の更新は、`site/` を変更して main へ
+  push すると Pages用ワークフローが自動デプロイします
+
+### 初回だけ: Pages用ワークフローの配置と有効化
+
+配置するワークフローは2つです。どちらも中身をそのままコピーして
+使えます（最終形）。
+
+| 配置先 | 雛形 |
+|---|---|
+| `.github/workflows/release-windows.yml` | `docs/release-windows.yml.template` |
+| `.github/workflows/pages.yml` | `docs/pages.yml.template` |
+
+1. 手順1と同じ要領で、**Actions** タブ → **New workflow** →
+   **set up a workflow yourself** から `pages.yml` を作り、
+   `docs/pages.yml.template` の中身をそのまま貼って commit する
+   （VS Code で `.github/workflows/pages.yml` を作って push しても可）
+2. リポジトリの **Settings** → **Pages** を開く
+3. **Build and deployment** の **Source** を
+   **GitHub Actions** にする（Deploy from a branch ではない）
+4. **Actions** タブで **Deploy GitHub Pages** を選び、
+   **Run workflow** で手動実行して初回デプロイする
+   （`site/` 変更の push でも自動実行されます）
+5. 実行が緑になったら https://pekokana.github.io/StableStart/
+   を開き、紹介ページとダウンロードページ、最新リリース表示を
+   確認する
+
+### リリースとの連動（タグを打ったとき）
+
+1. `v0.2.0` のようなタグを push する
+2. **Release (Windows EXE)** が EXE をビルドし、zip添付の
+   Release を作る
+3. 公開ページは次に開かれたときに Releases API から
+   その最新版を取得して表示する（Pagesの再デプロイ不要）
+
+なお、Release作成をきっかけに別ワークフローを起動する方式は
+採っていません。`GITHUB_TOKEN` で作られたReleaseは原則として
+他のワークフローを起動しないため、API取得方式の方が確実です。
+
+### 失敗したとき（Pages）
+
+- デプロイが権限エラーになる
+  → Settings → Pages の Source が **GitHub Actions** か、
+  ワークフローの `permissions`（pages: write / id-token: write）が
+  雛形どおりか確認する
+- ページは出るが最新リリースが出ない
+  → Releaseがまだ無い、またはAPIレート制限の可能性。
+  ページ内の GitHub Releases リンクから辿れるか確認する

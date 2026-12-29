@@ -41,3 +41,22 @@ uv run uvicorn app.main:app --reload
 # http://localhost:8000/observe
 ```
 </details>
+
+## GitHub Pagesで紹介・ダウンロードページ
+
+配布の入口として、紹介ページとダウンロードページを
+GitHub Pages 用に `site/` へ用意しました。
+公開URLの見込みは https://pekokana.github.io/StableStart/ です。
+
+工夫点は、最新リリースの表示をページ側のJavaScriptが
+GitHub Releases APIから取得する形にしたことです。
+タグを打ってReleaseが作られれば、ページを再デプロイしなくても
+次に開いたときに最新版が表示されます。Release作成をきっかけに
+別ワークフローを起動する方式は、`GITHUB_TOKEN` で作られた
+Releaseが原則として他のワークフローを起動しないため避けました。
+
+Pagesの公開方法はActionsデプロイを選びました。
+`docs/` フォルダ公開だと、未投稿の記事下書きや
+マーケティング資料まで公開されてしまうためです。
+`site/` だけを公開物として切り分け、mainへのpushで
+自動更新される形にしています。
