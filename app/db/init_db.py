@@ -20,6 +20,13 @@ _ADDED_COLUMNS = {
 
 def init_db():
     Base.metadata.create_all(bind=engine)
+    # 既存セーブへ後から足した index を補う。create_all は既存
+    # テーブルへ index を追加しないため、不足分だけ作成する。
+    # 経年で遅くなる一覧・ランキング取得の高速化が目的で、
+    # データ自体は変更しない（起動時に自動で付く）。
+    for table in Base.metadata.tables.values():
+        for index in table.indexes:
+            index.create(bind=engine, checkfirst=True)
     inspector = inspect(engine)
     with engine.begin() as conn:
         for table, columns in _ADDED_COLUMNS.items():

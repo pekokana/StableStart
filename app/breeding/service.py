@@ -8,6 +8,9 @@ present, otherwise the field is simply 0.
 import random
 from collections import defaultdict
 
+from sqlalchemy import case, func
+from sqlalchemy.orm import joinedload
+
 from app.db.models import (Breeder, BreederFundHistory, Country, GameState,
                            GenerationStat,
                            HistoricalEvent, Horse, MatingRecord, Owner,
@@ -54,6 +57,64 @@ def country_of_horse(h):
     return None
 
 
+def _horses_eager(db):
+    """馬一覧用に父母・馬主・調教師・生産者と所属国を一括取得する。
+
+    遅延読み込みのままだと馬の頭数分だけ追加クエリが走り
+    （N+1）、経年で頭数が増えるほど一覧取得が遅くなる。
+    """
+    return (db.query(Horse)
+            .options(joinedload(Horse.father), joinedload(Horse.mother),
+                     joinedload(Horse.owner).joinedload(Owner.country),
+                     joinedload(Horse.trainer).joinedload(Trainer.country),
+                     joinedload(Horse.breeder))
+            .all())
+
+
+def _horses_by_ids(db, horse_ids):
+    """指定した馬だけを、所属国まで一括取得して返す。"""
+    if not horse_ids:
+        return []
+    return (db.query(Horse)
+            .options(joinedload(Horse.father), joinedload(Horse.mother),
+                     joinedload(Horse.owner).joinedload(Owner.country),
+                     joinedload(Horse.trainer).joinedload(Trainer.country),
+                     joinedload(Horse.breeder))
+            .filter(Horse.horse_id.in_(list(horse_ids))).all())
+
+
+def _country_id_maps(db):
+    """馬主/調教師/生産者ID -> 国ID の対応表（軽量カラム取得）。"""
+    return (
+        dict(db.query(Owner.owner_id, Owner.country_id).all()),
+        dict(db.query(Trainer.trainer_id, Trainer.country_id).all()),
+        dict(db.query(Breeder.breeder_id, Breeder.country_id).all()),
+    )
+
+
+def _horse_country_id(owner_id, trainer_id, breeder_id, maps):
+    owners, trainers, breeders = maps
+    for person_id, table in ((owner_id, owners), (trainer_id, trainers),
+                             (breeder_id, breeders)):
+        if person_id and table.get(person_id):
+            return table[person_id]
+    return None
+
+
+def _result_rows(db, rank=None):
+    """race_results の必要カラムだけを dict のリストで返す。
+
+    血統理論（ニックス・系統活性）は horse_id/year/rank/prize
+    しか使わないため、全カラムのORMオブジェクト化を避ける。
+    """
+    q = db.query(RaceResult.horse_id, RaceResult.year,
+                 RaceResult.rank, RaceResult.prize)
+    if rank is not None:
+        q = q.filter(RaceResult.rank == rank)
+    return [{"horse_id": hid, "year": year, "rank": r, "prize": prize}
+            for hid, year, r, prize in q.all()]
+
+
 def _country_fields(country):
     if country is None:
         return {"country_id": None, "country": None, "country_label": None}
@@ -87,23 +148,34 @@ def _horse_dict(h, stats=None):
     return d
 
 
-def _result_stats(db, year=None):
-    """Per-horse starts/wins/prize/graded wins, optionally one year."""
-    q = db.query(RaceResult)
+def _result_stats(db, year=None, horse_ids=None):
+    """Per-horse starts/wins/prize/graded wins, optionally one year.
+
+    経年で race_results が増えても重くならないよう、全行を
+    ORMオブジェクト化せず SQL の GROUP BY で集計する。
+    horse_ids 指定時はその馬だけに絞る（馬詳細・産駒一覧用）。
+    """
+    graded = case((Race.grade.in_(("G1", "G2", "G3")), 1), else_=0)
+    q = (db.query(
+            RaceResult.horse_id,
+            func.count().label("starts"),
+            func.sum(case((RaceResult.rank == 1, 1), else_=0))
+            .label("wins"),
+            func.coalesce(func.sum(RaceResult.prize), 0.0).label("prize"),
+            func.sum(case((RaceResult.rank == 1, graded), else_=0))
+            .label("graded_wins"))
+         .outerjoin(Race, Race.race_id == RaceResult.race_id)
+         .group_by(RaceResult.horse_id))
     if year is not None:
         q = q.filter(RaceResult.year == year)
-    grades = {r.race_id: r.grade for r in db.query(Race).all()}
-    stats = defaultdict(lambda: {"starts": 0, "wins": 0, "prize": 0.0,
-                                 "graded_wins": 0})
-    for r in q.all():
-        s = stats[r.horse_id]
-        s["starts"] += 1
-        s["prize"] += r.prize or 0
-        if r.rank == 1:
-            s["wins"] += 1
-            if grades.get(r.race_id) in ("G1", "G2", "G3"):
-                s["graded_wins"] += 1
-    return stats
+    if horse_ids is not None:
+        if not horse_ids:
+            return {}
+        q = q.filter(RaceResult.horse_id.in_(list(horse_ids)))
+    return {hid: {"starts": starts or 0, "wins": wins or 0,
+                  "prize": float(prize or 0.0),
+                  "graded_wins": graded_wins or 0}
+            for hid, starts, wins, prize, graded_wins in q.all()}
 
 
 def current_year(db):
@@ -171,16 +243,19 @@ def race_winners(db, year=None):
     結果は race_results に年付きで保存されている。year 未指定なら
     結果のある最新年（なければ現在年）を返す。勝ち馬は馬詳細へ
     辿れるよう horse_id を含める。"""
-    years = sorted({r.year for r in db.query(RaceResult).all()
-                    if r.year is not None}, reverse=True)
+    years = [y for (y,) in db.query(RaceResult.year).distinct()
+             .filter(RaceResult.year.isnot(None))
+             .order_by(RaceResult.year.desc()).all()]
     selected = year if year is not None else (
         years[0] if years else current_year(db))
     races = {r.race_id: r for r in db.query(Race).all()}
-    horses = {h.horse_id: h for h in db.query(Horse).all()}
     countries = {c.country_id: c for c in db.query(Country).all()}
+    podium_rows = db.query(RaceResult).filter(
+        RaceResult.year == selected, RaceResult.rank <= 3).all()
+    horses = {h.horse_id: h for h in _horses_by_ids(
+        db, {r.horse_id for r in podium_rows})}
     podium = {}
-    for r in db.query(RaceResult).filter(
-            RaceResult.year == selected, RaceResult.rank <= 3).all():
+    for r in podium_rows:
         horse = horses.get(r.horse_id)
         podium.setdefault(r.race_id, []).append({
             "rank": r.rank, "horse_id": r.horse_id,
@@ -237,14 +312,22 @@ def _age(horse, year):
 
 
 def _fertility_stats(db):
-    """Per-horse mating record: 種付け回数・受胎回数・実績率。"""
+    """Per-horse mating record: 種付け回数・受胎回数・実績率。
+
+    種牡馬側・繁殖牝馬側をそれぞれ SQL で集計して合算する。
+    """
     stats = defaultdict(lambda: {"matings": 0, "conceptions": 0})
-    for r in db.query(MatingRecord).all():
-        for hid in (r.sire_id, r.dam_id):
-            if hid:
-                stats[hid]["matings"] += 1
-                if r.conceived:
-                    stats[hid]["conceptions"] += 1
+    for column in (MatingRecord.sire_id, MatingRecord.dam_id):
+        rows = (db.query(
+                    column,
+                    func.count().label("matings"),
+                    func.sum(case((MatingRecord.conceived == 1, 1),
+                                  else_=0)).label("conceptions"))
+                .filter(column.isnot(None))
+                .group_by(column).all())
+        for hid, matings, conceptions in rows:
+            stats[hid]["matings"] += matings or 0
+            stats[hid]["conceptions"] += conceptions or 0
     return stats
 
 
@@ -268,55 +351,65 @@ def _fertility_fields(db, horse, year, fstats):
 
 # ---------------- observation lists ----------------
 
+_EMPTY_STATS = {"starts": 0, "wins": 0, "prize": 0.0, "graded_wins": 0}
+
+
+def _horse_rows(db, stats, limit, q="", sex=None, status=None,
+                country_id=None, require_starts=False):
+    """候補を軽量カラムで絞って並べ、表示分だけ詳細取得する。"""
+    maps = _country_id_maps(db) if country_id else None
+    candidates = []
+    rows = db.query(Horse.horse_id, Horse.name, Horse.sex, Horse.status,
+                    Horse.owner_id, Horse.trainer_id,
+                    Horse.breeder_id).all()
+    for hid, name, h_sex, h_status, owner_id, trainer_id, breeder_id in rows:
+        if q and q not in (name or ""):
+            continue
+        if sex and h_sex != sex:
+            continue
+        if status and h_status != status:
+            continue
+        if country_id and _horse_country_id(
+                owner_id, trainer_id, breeder_id, maps) != country_id:
+            continue
+        s = stats.get(hid, _EMPTY_STATS)
+        if require_starts and not s["starts"]:
+            continue
+        candidates.append((hid, s))
+    candidates.sort(key=lambda x: (-x[1]["prize"], -x[1]["wins"]))
+    selected = candidates[:limit]
+    horses = {h.horse_id: h for h in _horses_by_ids(
+        db, [hid for hid, _s in selected])}
+    return [_horse_dict(horses[hid], s) for hid, s in selected
+            if hid in horses]
+
+
 def list_horses(db, q="", sex=None, status=None, limit=500, country_id=None):
-    stats = _result_stats(db)
-    horses = db.query(Horse).all()
-    out = []
-    for h in horses:
-        if q and q not in (h.name or ""):
-            continue
-        if sex and h.sex != sex:
-            continue
-        if status and h.status != status:
-            continue
-        if country_id and _country_fields(country_of_horse(h))["country_id"] != country_id:
-            continue
-        out.append(_horse_dict(h, stats.get(h.horse_id,
-                                            {"starts": 0, "wins": 0,
-                                             "prize": 0.0, "graded_wins": 0})))
-    out.sort(key=lambda d: (-d["prize"], -d["wins"]))
-    return out[:limit]
+    return _horse_rows(db, _result_stats(db), limit, q=q, sex=sex,
+                       status=status, country_id=country_id)
 
 
 def active_horse_ranking(db, year=None, limit=50, country_id=None):
     """現役競走馬の成績ランキング（勝ち数・獲得賞金）。"""
-    stats = _result_stats(db, year)
-    rows = []
-    for h in db.query(Horse).all():
-        if h.status != "active":
-            continue
-        if country_id and _country_fields(country_of_horse(h))["country_id"] != country_id:
-            continue
-        s = stats.get(h.horse_id)
-        if not s or s["starts"] == 0:
-            continue
-        rows.append(_horse_dict(h, s))
-    rows.sort(key=lambda d: (-d["prize"], -d["wins"]))
-    return rows[:limit]
+    return _horse_rows(db, _result_stats(db, year), limit,
+                       status="active", country_id=country_id,
+                       require_starts=True)
 
 
 def list_trainers(db, q="", country_id=None, include_retired=False):
     stats = _result_stats(db)
     agg = defaultdict(lambda: {"horses": 0, "starts": 0, "wins": 0, "prize": 0.0})
-    for h in db.query(Horse).all():
-        if not h.trainer_id:
+    for horse_id, trainer_id in db.query(
+            Horse.horse_id, Horse.trainer_id).all():
+        if not trainer_id:
             continue
-        a = agg[h.trainer_id]
+        a = agg[trainer_id]
         a["horses"] += 1
-        s = stats.get(h.horse_id, {})
+        s = stats.get(horse_id, {})
         a["starts"] += s.get("starts", 0)
         a["wins"] += s.get("wins", 0)
         a["prize"] += s.get("prize", 0.0)
+    countries = {c.country_id: c for c in db.query(Country).all()}
     out = []
     for t in db.query(Trainer).all():
         if q and q not in (t.name or ""):
@@ -327,7 +420,7 @@ def list_trainers(db, q="", country_id=None, include_retired=False):
         if retired and not include_retired:
             continue
         out.append({"id": t.trainer_id, "name": t.name, "skill": t.skill,
-                    **_country_fields(t.country),
+                    **_country_fields(countries.get(t.country_id)),
                     "personality": t.personality, "reputation": t.reputation,
                     "age": t.age, "retire_age": t.retire_age,
                     "status": "retired" if retired else "active",
@@ -343,14 +436,16 @@ def list_trainers(db, q="", country_id=None, include_retired=False):
 def list_owners(db, q="", country_id=None, include_retired=False):
     stats = _result_stats(db)
     agg = defaultdict(lambda: {"horses": 0, "wins": 0, "prize": 0.0})
-    for h in db.query(Horse).all():
-        if not h.owner_id:
+    for horse_id, owner_id in db.query(
+            Horse.horse_id, Horse.owner_id).all():
+        if not owner_id:
             continue
-        a = agg[h.owner_id]
+        a = agg[owner_id]
         a["horses"] += 1
-        s = stats.get(h.horse_id, {})
+        s = stats.get(horse_id, {})
         a["wins"] += s.get("wins", 0)
         a["prize"] += s.get("prize", 0.0)
+    countries = {c.country_id: c for c in db.query(Country).all()}
     out = []
     for o in db.query(Owner).all():
         if q and q not in (o.name or ""):
@@ -361,7 +456,7 @@ def list_owners(db, q="", country_id=None, include_retired=False):
         if retired and not include_retired:
             continue
         out.append({"id": o.owner_id, "name": o.name, "ideology": o.ideology,
-                    **_country_fields(o.country),
+                    **_country_fields(countries.get(o.country_id)),
                     "money": o.money, "age": getattr(o, "age", None),
                     "retire_age": getattr(o, "retire_age", None),
                     "status": "retired" if retired else "active",
@@ -376,12 +471,16 @@ def _parent_ranking(db, parent_attr, year=None, limit=50, country_id=None, inclu
     """種牡馬/繁殖牝馬ランキング: 産駒数・勝ち上がり率・産駒賞金。
     year 指定時はその年の産駒成績（種牡馬のその年の成績）。"""
     stats = _result_stats(db, year)
-    horses = db.query(Horse).all()
-    by_id = {h.horse_id: h for h in horses}
+    # 全馬をORM化せず、集計に必要なカラムだけ読む
+    horse_rows = db.query(
+        Horse.horse_id, Horse.name, Horse.sex, Horse.status,
+        Horse.birth_year, Horse.father_id, Horse.mother_id,
+        Horse.owner_id, Horse.trainer_id, Horse.breeder_id).all()
+    by_id = {r.horse_id: r for r in horse_rows}
     fstats = _fertility_stats(db)
     rank_year = year if year is not None else current_year(db)
     agg = {}
-    for h in horses:
+    for h in horse_rows:
         pid = getattr(h, parent_attr)
         if not pid or pid not in by_id:
             continue
@@ -409,14 +508,27 @@ def _parent_ranking(db, parent_attr, year=None, limit=50, country_id=None, inclu
             agg[hid] = {"foals": 0, "winners": 0, "starts": 0, "wins": 0,
                         "prize": 0.0, "graded_wins": 0, "best_foal": None, "best_foal_id": None,
                         "best_prize": -1}
-    out = []
+    maps = _country_id_maps(db) if country_id else None
+    candidates = []
     for pid, a in agg.items():
         p = by_id[pid]
         # 基本表示は生存馬のみ。死亡馬は殿堂・歴史として
         # include_dead=True のときだけ載せる。
         if p.status == "dead" and not include_dead:
             continue
-        if country_id and _country_fields(country_of_horse(p))["country_id"] != country_id:
+        if country_id and _horse_country_id(
+                p.owner_id, p.trainer_id, p.breeder_id,
+                maps) != country_id:
+            continue
+        candidates.append((pid, a))
+    candidates.sort(key=lambda x: (-x[1]["prize"], -x[1]["wins"]))
+    selected = candidates[:limit]
+    parents = {h.horse_id: h for h in _horses_by_ids(
+        db, [pid for pid, _a in selected])}
+    out = []
+    for pid, a in selected:
+        p = parents.get(pid)
+        if p is None:
             continue
         out.append({"id": pid, "name": p.name, "birth_year": p.birth_year,
                     "status": p.status,
@@ -426,8 +538,7 @@ def _parent_ranking(db, parent_attr, year=None, limit=50, country_id=None, inclu
                     "winner_rate": round(a["winners"] / a["foals"], 4)
                     if a["foals"] else 0.0,
                     **_fertility_fields(db, p, rank_year, fstats)})
-    out.sort(key=lambda d: (-d["prize"], -d["wins"]))
-    return out[:limit]
+    return out
 
 
 def sire_ranking(db, year=None, limit=50, country_id=None, include_dead=False):
@@ -440,10 +551,17 @@ def broodmare_ranking(db, year=None, limit=50, country_id=None, include_dead=Fal
 
 def foals_of(db, horse_id, limit=200):
     """繁殖牝馬（または種牡馬）の子供一覧とその成績。"""
-    stats = _result_stats(db)
+    foals = (db.query(Horse)
+             .options(joinedload(Horse.father), joinedload(Horse.mother),
+                      joinedload(Horse.owner).joinedload(Owner.country),
+                      joinedload(Horse.trainer).joinedload(Trainer.country),
+                      joinedload(Horse.breeder))
+             .filter((Horse.father_id == horse_id)
+                     | (Horse.mother_id == horse_id)).all())
+    stats = _result_stats(db, horse_ids=[h.horse_id for h in foals])
     rows = []
-    for h in db.query(Horse).all():
-        if horse_id in (h.father_id, h.mother_id):
+    for h in foals:
+        if True:
             rows.append(_horse_dict(h, stats.get(
                 h.horse_id, {"starts": 0, "wins": 0, "prize": 0.0,
                              "graded_wins": 0})))
@@ -453,9 +571,9 @@ def foals_of(db, horse_id, limit=200):
 
 def lineage_overview(db):
     """系統情報: 父系ごとの頭数・産駒成績・系統活性。"""
-    horses = db.query(Horse).all()
+    horses = _horses_eager(db)
     by_id = index_horses(horses)
-    results = db.query(RaceResult).all()
+    results = _result_rows(db, rank=1)
     activity = lineage_activity(by_id, results, current_year(db))
     stats = _result_stats(db)
     agg = {}
@@ -485,13 +603,16 @@ FEMALE_FAMILY_ESTABLISHED = {"descendants": 15, "broodmares": 5,
                              "graded_wins": 3}
 
 
+def _wins_by_grade(db, grades):
+    rows = (db.query(RaceResult.horse_id, func.count())
+            .join(Race, Race.race_id == RaceResult.race_id)
+            .filter(RaceResult.rank == 1, Race.grade.in_(grades))
+            .group_by(RaceResult.horse_id).all())
+    return defaultdict(int, {hid: count for hid, count in rows})
+
+
 def _graded_wins(db):
-    grades = {r.race_id: r.grade for r in db.query(Race).all()}
-    wins = defaultdict(int)
-    for r in db.query(RaceResult).filter(RaceResult.rank == 1).all():
-        if grades.get(r.race_id) in ("G1", "G2", "G3"):
-            wins[r.horse_id] += 1
-    return wins
+    return _wins_by_grade(db, ("G1", "G2", "G3"))
 
 
 def lineage_establishment(db):
@@ -500,7 +621,7 @@ def lineage_establishment(db):
     条件: 父系子孫20頭以上、現役子孫5頭以上、系統内の重賞勝利
     合計3勝以上をすべて満たしたら「系統確立」とする。
     """
-    horses = db.query(Horse).all()
+    horses = _horses_eager(db)
     by_id = index_horses(horses)
     graded = _graded_wins(db)
     agg = {}
@@ -548,7 +669,7 @@ def female_family_overview(db):
     条件: 母系子孫15頭以上、牝系内の繁殖牝馬5頭以上、牝系内の
     重賞勝利合計3勝以上をすべて満たしたら「牝系確立」とする。
     """
-    horses = db.query(Horse).all()
+    horses = _horses_eager(db)
     by_id = index_horses(horses)
     graded = _graded_wins(db)
     stats = _result_stats(db)
@@ -593,7 +714,7 @@ def inbreeding_patterns(db, include_inactive=False):
     初期表示では出さず、include_inactive で表示できる。
     """
     from .pedigree import inbreeding_coefficient
-    horses = db.query(Horse).all()
+    horses = _horses_eager(db)
     by_id = index_horses(horses)
     stats = _result_stats(db)
     agg = {}
@@ -636,7 +757,7 @@ def nick_patterns(db, include_inactive=False):
     from .theory import nick_table
     horses = db.query(Horse).all()
     by_id = index_horses(horses)
-    table = nick_table(by_id, db.query(RaceResult).all(),
+    table = nick_table(by_id, _result_rows(db),
                        current_year=current_year(db))
     active_counts = defaultdict(int)
     for h in horses:
@@ -676,13 +797,17 @@ def breeder_ranking(db, country_id=None):
     ensure_breeders(db)
     out = []
     countries = {c.country_id: c for c in db.query(Country).all()}
+    histories = defaultdict(list)
+    for breeder_id, hist_year, money in (
+            db.query(BreederFundHistory.breeder_id,
+                     BreederFundHistory.year,
+                     BreederFundHistory.money)
+            .order_by(BreederFundHistory.year).all()):
+        histories[breeder_id].append({"year": hist_year, "money": money})
     for b in db.query(Breeder).all():
         if country_id and b.country_id != country_id:
             continue
-        history = [{"year": r.year, "money": r.money}
-                   for r in db.query(BreederFundHistory)
-                   .filter(BreederFundHistory.breeder_id == b.breeder_id)
-                   .order_by(BreederFundHistory.year).all()]
+        history = histories.get(b.breeder_id, [])
         out.append({"id": b.breeder_id, "name": b.name,
                     **_country_fields(countries.get(b.country_id)),
                     "personality": b.personality,
@@ -772,7 +897,8 @@ def horse_detail(db, horse_id):
     breeding = None
     if foals or fstats.get(horse_id, {}).get("matings"):
         def parent_stats(y):
-            stats = _result_stats(db, y)
+            stats = _result_stats(db, y,
+                                  horse_ids=[f["id"] for f in foals])
             agg = {"foals": 0, "winners": 0, "starts": 0, "wins": 0,
                    "graded_wins": 0, "prize": 0.0}
             for f in foals:
@@ -873,8 +999,8 @@ def descendants_view(db, horse_id, offset=0, limit=100):
 
 
 def mating_evaluation(db, sire_id, dam_id):
-    by_id = index_horses(db.query(Horse).all())
-    results = db.query(RaceResult).all()
+    by_id = index_horses(_horses_eager(db))
+    results = _result_rows(db)
     ev = evaluate_mating(by_id, results, sire_id, dam_id, current_year(db))
     if ev is None:
         return None
@@ -1223,11 +1349,12 @@ def annual_breeding(db, year, rng=None):
 
 def _lineage_trends(db, year):
     """新しい系統の発生と衰退。系統活性を5年前と比較する。"""
-    horses = db.query(Horse).all()
+    horses = _horses_eager(db)
     by_id = index_horses(horses)
-    results = db.query(RaceResult).all()
+    results = _result_rows(db, rank=1)
     now = lineage_activity(by_id, results, year)
-    past_results = [r for r in results if (r.year or year) <= year - 5]
+    past_results = [r for r in results
+                    if (r["year"] or year) <= year - 5]
     past = lineage_activity(by_id, past_results, year - 5)
     first_foal_year = {}
     for h in horses:
@@ -1272,11 +1399,19 @@ def world_trends(db, year=None):
                       .order_by(RaceResult.year.desc()).first())
             if latest:
                 year = latest[0]
-    horses = db.query(Horse).all()
+    horses = _horses_eager(db)
     by_id = index_horses(horses)
     stats_year = _result_stats(db, year)
-    stats_all = _result_stats(db)
-    activity = lineage_activity(by_id, db.query(RaceResult).all(), year)
+    activity = lineage_activity(by_id, _result_rows(db, rank=1), year)
+    owners_by_country = defaultdict(list)
+    for o in db.query(Owner).all():
+        owners_by_country[o.country_id].append(o)
+    trainers_by_country = defaultdict(list)
+    for t in db.query(Trainer).all():
+        trainers_by_country[t.country_id].append(t)
+    breeders_by_country = defaultdict(list)
+    for b in db.query(Breeder).all():
+        breeders_by_country[b.country_id].append(b)
     countries = []
     for c in db.query(Country).order_by(Country.country_id).all():
         mine = [h for h in horses
@@ -1291,14 +1426,11 @@ def world_trends(db, year=None):
         graded = sum(stats_year.get(h.horse_id, {}).get("graded_wins", 0)
                      for h in mine)
         from app.core.people import is_active
-        all_owners = [o for o in db.query(Owner).all()
-                      if o.country_id == c.country_id]
-        all_trainers = [t for t in db.query(Trainer).all()
-                        if t.country_id == c.country_id]
+        all_owners = owners_by_country.get(c.country_id, [])
+        all_trainers = trainers_by_country.get(c.country_id, [])
         owners = [o for o in all_owners if is_active(o)]
         trainers = [t for t in all_trainers if is_active(t)]
-        breeders = [b for b in db.query(Breeder).all()
-                    if b.country_id == c.country_id]
+        breeders = breeders_by_country.get(c.country_id, [])
         ideology = {}
         for o in owners:
             ideology[o.ideology] = ideology.get(o.ideology, 0) + 1
@@ -1492,12 +1624,7 @@ HALL_OF_FAME_CRITERIA = {
 
 
 def _g1_wins_by_horse(db):
-    grades = {r.race_id: r.grade for r in db.query(Race).all()}
-    wins = defaultdict(int)
-    for r in db.query(RaceResult).filter(RaceResult.rank == 1).all():
-        if grades.get(r.race_id) == "G1":
-            wins[r.horse_id] += 1
-    return wins
+    return _wins_by_grade(db, ("G1",))
 
 
 def evaluate_hall_of_fame(db, year):
@@ -1550,17 +1677,16 @@ def evaluate_hall_of_fame(db, year):
     # 集計はレース結果に記録された当時の馬主・調教師で行い、
     # 旧結果（スナップショット無し）は馬の現在の所属で代替する。
     # 国は表彰時点の所属国。一度表彰された人物は重複表彰しない。
-    grades = {r.race_id: r.grade for r in db.query(Race).all()}
     trainer_g1 = defaultdict(int)
     owner_g1 = defaultdict(int)
-    for r in db.query(RaceResult).filter(RaceResult.rank == 1).all():
-        if grades.get(r.race_id) != "G1":
-            continue
-        horse = by_id.get(r.horse_id)
-        tid = getattr(r, "trainer_id", None) or \
-            (horse.trainer_id if horse else None)
-        oid = getattr(r, "owner_id", None) or \
-            (horse.owner_id if horse else None)
+    g1_rows = (db.query(RaceResult.horse_id, RaceResult.trainer_id,
+                        RaceResult.owner_id)
+               .join(Race, Race.race_id == RaceResult.race_id)
+               .filter(RaceResult.rank == 1, Race.grade == "G1").all())
+    for horse_id, result_trainer_id, result_owner_id in g1_rows:
+        horse = by_id.get(horse_id)
+        tid = result_trainer_id or (horse.trainer_id if horse else None)
+        oid = result_owner_id or (horse.owner_id if horse else None)
         if tid:
             trainer_g1[tid] += 1
         if oid:
@@ -1654,10 +1780,12 @@ def race_history(db, race_id):
     if race is None:
         return None
     countries = {c.country_id: c for c in db.query(Country).all()}
-    horses = {h.horse_id: h for h in db.query(Horse).all()}
+    result_rows = db.query(RaceResult).filter(
+        RaceResult.race_id == race_id, RaceResult.rank <= 3).all()
+    horses = {h.horse_id: h for h in _horses_by_ids(
+        db, {r.horse_id for r in result_rows})}
     by_year = {}
-    for r in db.query(RaceResult).filter(
-            RaceResult.race_id == race_id, RaceResult.rank <= 3).all():
+    for r in result_rows:
         horse = horses.get(r.horse_id)
         by_year.setdefault(r.year, []).append({
             "rank": r.rank, "horse_id": r.horse_id,
