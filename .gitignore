@@ -105,3 +105,7 @@ __pypackages__/
 
 # PyInstaller spec is a build config we keep
 !StableStart.spec
+
+*.json
+*.db
+*.db-journal
